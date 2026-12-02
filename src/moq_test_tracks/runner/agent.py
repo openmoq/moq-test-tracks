@@ -27,11 +27,12 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
-from ..config import Config, job_errors
+from ..config import Config, endpoint_errors, job_errors
 from ..content import media, recipes
 from ..spec.fields import NamespaceError, TrackSpec
 from ..spec.namespace import Namespace, decode, from_text, render, to_slash
 from .request import build as build_request
+from .request import endpoint as request_endpoint
 from .supervisor import CheckResult, Job, JobError
 
 ACTIVE = ("requested", "checked", "starting", "running", "reconnecting", "stopping")
@@ -50,12 +51,19 @@ LIVE_UNIT = 1920 * 1080 * 30  # pixel rate of one 1080p30 encode
 LIVE_FLOOR = Fraction(1, 4)
 
 
-class JobIn(BaseModel):
-    namespace: str
-    tool: str
+class EndpointIn(BaseModel):
     relay: str
     transport: str = "moqt"
     draft: int | None = None
+
+
+class JobIn(BaseModel):
+    namespace: str
+    tool: str
+    relay: str | None = None
+    transport: str = "moqt"
+    draft: int | None = None
+    endpoints: list[EndpointIn] | None = None  # several relays, in place of relay/transport/draft
     mode: str = "publish"
     ttl_s: int | None = None
     owner: str | None = None  # token id
@@ -74,7 +82,7 @@ class Rejected(Exception):
 class Entry:
     job: Job
     namespace: Namespace
-    relay: str
+    relays: tuple[str, ...]
     owner: str | None
     created: float
     check: CheckResult
@@ -97,6 +105,10 @@ class Entry:
     @property
     def active(self) -> bool:
         return self.job.state in ACTIVE
+
+    @property
+    def relay(self) -> str:
+        return self.relays[0]
 
     def publish(self, kind: str, data: object) -> None:
         self.seq += 1
@@ -131,6 +143,7 @@ class Entry:
             "expires": self.created + req["ttl_s"],
             "owner": self.owner,
             "owner_name": self.owner_name,
+            "endpoints": self._endpoints(),
             "plan": self.check.argv,
             "source": self.check.source,
             "exit_code": self.exit_code,
@@ -138,6 +151,19 @@ class Entry:
             "last_stats": self.last_stats,
             "restarts": self.restarts,
         }
+
+    def _endpoints(self) -> list[dict]:
+        """Each relay's endpoint, whether the tool reports it up, and its last stats."""
+        stats = (self.last_stats or {}).get("endpoints")
+        stats = stats if isinstance(stats, dict) else {}
+        up = self.job.up_endpoints
+        out = []
+        for relay, e in zip(self.relays, self.job.request["endpoints"], strict=True):
+            item = {"relay": relay, **e, "up": e["url"] in up}
+            if isinstance(stats.get(e["url"]), dict):
+                item["stats"] = stats[e["url"]]
+            out.append(item)
+        return out
 
 
 class Registry:
@@ -151,10 +177,18 @@ class Registry:
     def active(self) -> list[Entry]:
         return [e for e in self.jobs.values() if e.active]
 
-    def _find(self, relay: str, namespace: Namespace) -> Entry | None:
+    def _find(self, relays: tuple[str, ...], namespace: Namespace) -> Entry | None:
+        """The active job publishing `namespace` to these relays. One that publishes it to
+        only some of them is a conflict."""
         for e in self.active():
-            if e.relay == relay and e.namespace == namespace:
+            shared = set(e.relays) & set(relays)
+            if e.namespace != namespace or not shared:
+                continue
+            if set(e.relays) == set(relays):
                 return e
+            raise Rejected(
+                409, [f"job {e.id} already publishes this namespace to {', '.join(sorted(shared))}"]
+            )
         return None
 
     def _validate(self, body: JobIn):
@@ -162,9 +196,23 @@ class Registry:
         tool = cfg.tools.get(body.tool)
         if tool is None:
             raise Rejected(422, [f"unknown or disabled tool {body.tool}"])
-        relay = cfg.relays.get(body.relay)
-        if relay is None:
-            raise Rejected(422, [f"relay {body.relay} is not in the allowlist"])
+        if body.endpoints and body.relay:
+            raise Rejected(422, ["give relay or endpoints, not both"])
+        wanted = body.endpoints or (
+            [EndpointIn(relay=body.relay, transport=body.transport, draft=body.draft)]
+            if body.relay
+            else []
+        )
+        if not wanted:
+            raise Rejected(422, ["a job needs a relay"])
+        missing = [e.relay for e in wanted if e.relay not in cfg.relays]
+        if missing:
+            raise Rejected(422, [f"relay {r} is not in the allowlist" for r in missing])
+        if len({e.relay for e in wanted}) < len(wanted):
+            raise Rejected(422, ["a relay appears more than once"])
+        most = int(tool.capabilities.get("max_endpoints", 1))
+        if len(wanted) > most:
+            raise Rejected(422, [f"{tool.id} publishes to at most {most} relay(s)"])
         try:
             namespace = from_text(body.namespace)
             decoded = decode(namespace)
@@ -175,17 +223,23 @@ class Registry:
         if not isinstance(decoded.spec, TrackSpec):
             raise Rejected(422, [f"{decoded.protocol} jobs are not supported yet"])
         clip = self._clip(decoded.spec)
-        draft = body.draft or relay.default_draft
+        endpoints = []
+        for e in wanted:
+            relay = cfg.relays[e.relay]
+            endpoints.append((relay, e.transport, e.draft or relay.default_draft))
         ttl = body.ttl_s or cfg.policy.default_ttl_s
         if decoded.spec.is_ts and not body.ttl_s:
             ttl = min(ttl, cfg.policy.msfts_max_ttl_s)
+        (relay, transport, draft), rest = endpoints[0], endpoints[1:]
         errors = job_errors(
-            tool, relay, decoded.spec, mode=body.mode, transport=body.transport, draft=draft,
+            tool, relay, decoded.spec, mode=body.mode, transport=transport, draft=draft,
             ttl_s=ttl, policy=cfg.policy, unrestricted=body.unrestricted,
         )  # fmt: skip
+        for relay, transport, draft in rest:
+            errors += endpoint_errors(tool, relay, decoded.spec, transport=transport, draft=draft)
         if errors:
             raise Rejected(422, errors)
-        return tool, relay, namespace, decoded.spec, draft, ttl, clip
+        return tool, endpoints, namespace, decoded.spec, ttl, clip
 
     def _clip(self, spec: TrackSpec) -> dict | None:
         """The request's clip for clip content."""
@@ -209,10 +263,12 @@ class Registry:
             "delogo": list(clip.delogo) if clip.delogo else None,
         }
 
-    def _job(self, body, tool, relay, namespace, spec, draft, ttl, clip, work: Path) -> Job:
+    def _job(self, body, tool, endpoints, namespace, spec, ttl, clip, work: Path) -> Job:
+        (relay, transport, draft), rest = endpoints[0], endpoints[1:]
         req = build_request(
             f"j_{secrets.token_hex(6)}", namespace, spec, relay,
-            transport=body.transport, draft=draft, mode=body.mode, ttl_s=ttl, clip=clip,
+            transport=transport, draft=draft, mode=body.mode, ttl_s=ttl, clip=clip,
+            more_endpoints=[request_endpoint(*e) for e in rest],
         )  # fmt: skip
         return Job(tool, req, spec, work, self.cache, nice=self.nice)
 
@@ -229,9 +285,9 @@ class Registry:
 
     async def check(self, body: JobIn) -> dict:
         """Validate and ask the adapter, without starting anything."""
-        tool, relay, namespace, spec, draft, ttl, clip = self._validate(body)
-        existing = self._find(relay.id, namespace)
-        job = self._job(body, tool, relay, namespace, spec, draft, ttl, clip, self.work / ".check")
+        tool, endpoints, namespace, spec, ttl, clip = self._validate(body)
+        existing = self._find(_relay_ids(endpoints), namespace)
+        job = self._job(body, tool, endpoints, namespace, spec, ttl, clip, self.work / ".check")
         try:
             check = await self._adapter_check(job)
         finally:
@@ -248,10 +304,11 @@ class Registry:
         }
 
     async def submit(self, body: JobIn) -> tuple[Entry, bool]:
-        """Start a job, or return the active one with the same relay and namespace."""
+        """Start a job, or return the active one with the same relays and namespace."""
         cfg = self.cfg
-        tool, relay, namespace, spec, draft, ttl, clip = self._validate(body)
-        existing = self._find(relay.id, namespace)
+        tool, endpoints, namespace, spec, ttl, clip = self._validate(body)
+        relays = _relay_ids(endpoints)
+        existing = self._find(relays, namespace)
         if existing is not None:
             return existing, False
         active = self.active()
@@ -263,7 +320,7 @@ class Registry:
             limit = cfg.policy.key_max_jobs
             if sum(1 for e in active if e.owner == body.owner) >= limit:
                 raise Rejected(429, [f"this token is at its limit of {limit} jobs"])
-        job = self._job(body, tool, relay, namespace, spec, draft, ttl, clip, self.work)
+        job = self._job(body, tool, endpoints, namespace, spec, ttl, clip, self.work)
         check = await self._adapter_check(job)
         live = sum(_live_encodes(e.check, e.job.spec) for e in active)
         need, limit = _live_encodes(check, spec), cfg.policy.max_live_encodes
@@ -280,18 +337,18 @@ class Registry:
                 ],
             )
         if spec.is_ts:
-            used = sum(e.job.spec.mux_kbps or 0 for e in active if e.job.spec.is_ts)
-            cap = cfg.policy.msfts_max_total_kbps
-            if used + (spec.mux_kbps or 0) > cap:
+            used = sum(_msfts_kbps(e.job.spec, e.relays) for e in active)
+            need, cap = _msfts_kbps(spec, relays), cfg.policy.msfts_max_total_kbps
+            if used + need > cap:
                 raise Rejected(
                     429,
                     [
                         f"msfts jobs are at their limit of {cap} kbps"
-                        f" ({used} in use, this job needs {spec.mux_kbps})"
+                        f" ({used} in use, this job needs {need})"
                     ],
                 )
         entry = Entry(
-            job, namespace, relay.id, body.owner, time.time(), check, owner_name=body.owner_name
+            job, namespace, relays, body.owner, time.time(), check, owner_name=body.owner_name
         )
         self.jobs[entry.id] = entry
         entry.sync_state()
@@ -424,6 +481,15 @@ class Registry:
             del self.jobs[e.id]
 
 
+def _relay_ids(endpoints) -> tuple[str, ...]:
+    return tuple(relay.id for relay, _, _ in endpoints)
+
+
+def _msfts_kbps(spec: TrackSpec, relays: tuple[str, ...]) -> int:
+    """An msfts job's mux rate, once per relay it publishes to."""
+    return (spec.mux_kbps or 0) * len(relays) if spec.is_ts else 0
+
+
 def _live_encodes(check: CheckResult, spec: TrackSpec) -> Fraction:
     """A live job's load in 1080p30 encodes: its video tracks' pixel rate, at least
     LIVE_FLOOR. Cached loops, msfts ones included, count nothing."""
@@ -464,7 +530,7 @@ def _job_labels(e: Entry) -> dict:
     content = clip["id"] if clip else spec.content
     return {
         "job_id": e.id,  # Prometheus reserves "job" for the scrape job
-        "relay": e.relay,
+        "relay": "+".join(e.relays),
         "content": content,
         "packaging": spec.packaging,
         "video": video,

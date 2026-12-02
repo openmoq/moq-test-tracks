@@ -18,4 +18,4 @@ capabilities:
   transport: [moqt]
   draft: [14, 16, 18, 22]
   mode: [namespace]  # serves SUBSCRIBE; sends no PUBLISH
-  max_endpoints: 1
+  max_endpoints: 4  # same Objects to each (--endpoint per relay)

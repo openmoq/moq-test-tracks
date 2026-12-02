@@ -48,7 +48,7 @@ The dashboard exchanges a token for a session cookie of at most 12 hours at
 | GET | `/api/v1/relays` | view | The relays this token grants, and its default |
 | GET | `/api/v1/clips` | view | Clips, with what has been recorded |
 | POST | `/api/v1/jobs/check` | run | Validate a job and return the tool's plan, without starting it |
-| POST | `/api/v1/jobs` | run | Start a job, or join the running job for the same relay and namespace |
+| POST | `/api/v1/jobs` | run | Start a job, or join the running job for the same relays and namespace |
 | GET | `/api/v1/jobs?active=true` | view | List jobs |
 | GET | `/api/v1/jobs/{id}` | view | One job |
 | GET | `/api/v1/jobs/{id}/events` | view | Server-sent events for a job |
@@ -67,6 +67,16 @@ query parameters. Give either a full namespace or parameters:
 
 ```json
 {"preset": "720p30", "params": {"pkg": "cmaf"}, "relay": "aiomoqt-relay", "draft": 22}
+```
+
+To publish one stream to several relays, a JSON body gives `endpoints` in place
+of `relay`, `transport` and `draft`. Every relay gets the same Objects, with the
+same Group and Object IDs:
+
+```json
+{"namespace": "openmoq/moq2ts/mtt_00/artemis_launch/msfts/h265/1080/59_94/s302m_aac_ac3/_/msf/catalog/2002/_/0/_/20000/348",
+ "tool": "moq2ts", "mode": "namespace",
+ "endpoints": [{"relay": "aiomoqt-relay", "draft": 18}, {"relay": "moqx-main", "draft": 18}]}
 ```
 
 **Track parameters.** Each one sets a tuple field of the draft. Required
@@ -124,6 +134,7 @@ and frame rate, and the audio bitrate from codec and channels.
 | `relay` | a relay the token grants, `/api/v1/relays` | `moqx-main` if granted, else the token's first relay |
 | `draft` | a draft the relay speaks | the relay's default |
 | `transport` | `moqt` (raw QUIC) or `webtransport` | `moqt` |
+| `endpoints` | JSON body only: a list of `{"relay", "transport", "draft"}`, one per relay, each granted; the tool's `max_endpoints` bounds it (moq2ts 4) | one relay |
 | `mode` | `publish` or `namespace`, see below | `publish` |
 | `ttl_s` (or `ttl`) | seconds | 1800 |
 
@@ -145,9 +156,13 @@ with the `mtt_00` layout.
 A job response carries `id`, `state`, `namespace`, `namespace_safe`, `tracks`,
 `tool`, `relay`, `url`, `transport`, `draft`, `mode`, `ttl_s`, `created`,
 `expires`, `owner`, `owner_name`, `plan` (the tool's command line), `source`,
-`exit_code`, `error`, `last_stats` and `restarts`. `POST /api/v1/jobs` adds `joined`: true
-when the same relay and namespace were already running, and you share that
-job.
+`exit_code`, `error`, `last_stats`, `restarts` and `endpoints`. `relay`, `url`,
+`transport` and `draft` name the first relay; `endpoints` lists every relay
+with its `url`, `transport`, `draft`, `up` (whether the tool reports it
+connected) and, when the tool reports them, its `stats`. `POST /api/v1/jobs`
+adds `joined`: true when the same relays and namespace were already running,
+and you share that job. A namespace that a job already publishes to some of
+the requested relays is refused with 409.
 
 States: `checked`, `starting`, `running`, `stopping`, then `ended`, `expired`
 (TTL reached), `killed` or `failed`. A job is publishing from `running`.
@@ -181,6 +196,7 @@ tuple field.
 |--------|---------|
 | 401 | no token, or an invalid, expired or revoked one |
 | 403 | the role is too low, a relay the token does not grant, a stop by someone other than the owner, or a cross-origin cookie request |
+| 409 | another job publishes the namespace to some of the requested relays |
 | 422 | invalid parameters or namespace, a relay or draft not allowed, the tool cannot produce it, or the job alone exceeds the live encode cap |
 | 429 | a cap is reached (jobs, live encodes, per-token jobs); retry later |
 | 503 | the runner is unreachable |

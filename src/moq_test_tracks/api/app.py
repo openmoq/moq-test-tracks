@@ -199,15 +199,41 @@ def create_app(
             body = {
                 "namespace": to_slash(namespace),
                 "tool": tool,
-                "relay": granted_relay(p, pick("relay")),
-                "transport": pick("transport") or "moqt",
                 "mode": pick("mode") or "publish",
-                "draft": pick("draft", int),
                 "ttl_s": pick("ttl_s", int) or pick("ttl", int),
             }
+            if "endpoints" in data:
+                body["endpoints"] = granted_endpoints(p, data)
+            else:
+                body |= {
+                    "relay": granted_relay(p, pick("relay")),
+                    "transport": pick("transport") or "moqt",
+                    "draft": pick("draft", int),
+                }
         except ValueError as e:
             raise HTTPException(422, {"errors": [str(e)]}) from None
         return body
+
+    def granted_endpoints(p: Principal, data: dict) -> list[dict]:
+        """A JSON body's endpoints list: one relay each, every one granted by the token."""
+        given = data["endpoints"]
+        if any(k in data for k in ("relay", "transport", "draft")):
+            raise ValueError("give relay, transport and draft, or endpoints, not both")
+        if not isinstance(given, list) or not given or not all(isinstance(e, dict) for e in given):
+            raise ValueError("endpoints must be a non-empty list of objects")
+        out = []
+        for e in given:
+            if not isinstance(e.get("relay"), str):
+                raise ValueError("each endpoint needs a relay")
+            draft = e.get("draft")
+            out.append(
+                {
+                    "relay": granted_relay(p, e["relay"]),
+                    "transport": str(e.get("transport") or "moqt"),
+                    "draft": int(draft) if draft not in (None, "") else None,
+                }
+            )
+        return out
 
     @app.get("/auth/grafana", include_in_schema=False)
     async def grafana_auth(request: Request) -> Response:

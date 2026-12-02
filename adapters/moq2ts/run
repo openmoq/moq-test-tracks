@@ -31,6 +31,7 @@ CHUNK = TS_PACKET * 348
 PIPE_BYTES = 1 << 20  # the unprivileged maximum: 200 ms at 40 Mb/s
 READY = "[ready]"
 _COUNTERS = re.compile(r"(\w+)=(\d+)")
+_PATH = re.compile(r"\bpath=(\d+)\b")
 
 
 def plan(req, tool=TOOL):
@@ -43,15 +44,18 @@ def plan(req, tool=TOOL):
 
     if f["packaging"] != "msfts":
         refuse("packaging", "moq2ts-cli publishes msfts only")
-    if len(req["endpoints"]) != 1:
-        refuse("endpoints", "moq2ts-cli publishes to one relay")
+    endpoints = req["endpoints"]
+    if len({e["draft"] for e in endpoints}) != 1:
+        refuse("endpoints", "moq2ts-cli takes one draft for all relays")
     if req["tls"].get("ca_file"):
         refuse("tls", "moq2ts-cli has no CA file option")
     if reasons:
         return {"accept": False, "reasons": reasons}
-    endpoint = req["endpoints"][0]
-    argv = [tool, "--endpoint", endpoint["url"], "--namespace", "/".join(req["namespace"])]
-    argv += ["--draft", str(endpoint["draft"]), "--transparent"]
+    argv = [tool]
+    for e in endpoints:  # moq2ts-cli sends every relay the same Objects
+        argv += ["--endpoint", e["url"]]
+    argv += ["--namespace", "/".join(req["namespace"])]
+    argv += ["--draft", str(endpoints[0]["draft"]), "--transparent"]
     argv += ["--segment-bytes", str(TS_PACKET * f["ts_packets"]), "--video", "/dev/stdin"]
     if not req["tls"].get("verify", True):
         argv.append("--insecure")
@@ -60,10 +64,17 @@ def plan(req, tool=TOOL):
 
 
 def stats_counters(line):
-    """The counters of a [stats] line, or None for other output."""
+    """The counters of a [stats] line, or None for other output. A relay's line (several
+    relays) carries its index as "path"."""
     if not line.startswith("[stats]"):
         return None
     return {k: int(v) for k, v in _COUNTERS.findall(line)}
+
+
+def ready_path(line):
+    """The relay index of a [ready] line: path=N with several relays, else 0."""
+    found = _PATH.search(line)
+    return int(found.group(1)) if found else 0
 
 
 class Feed:
@@ -77,16 +88,42 @@ class Feed:
         self.dropped = 0  # TS packets
         self.eof = False
         self.tool = {}  # the tool's last [stats] counters
+        self.paths = {}  # relay index -> its last [stats] counters
         self.done = threading.Event()
-        self.up = False
+        self.up = set()  # relay indexes that accepted the namespace
 
-    def ready(self):
-        """The relay accepted the namespace; reported once, as the tool does."""
-        if not self.up:
-            self.up = True
-            endpoint = self.req["endpoints"][0]
-            up = {"url": endpoint["url"], "draft": endpoint["draft"], "state": "up"}
-            self.emit({"event": "ready", "endpoints": [up]})
+    def counters(self, stats):
+        if "path" in stats:
+            self.paths[stats.pop("path")] = stats
+        else:
+            self.tool = stats
+
+    def ready(self, path=0):
+        """A relay accepted the namespace; reported once per relay, as the tool does."""
+        endpoints = self.req["endpoints"]
+        if path in self.up or path >= len(endpoints):
+            return
+        first = not self.up
+        self.up.add(path)
+        if first:
+            listed = [
+                {"url": e["url"], "draft": e["draft"], "state": "up" if i == path else "down"}
+                for i, e in enumerate(endpoints)
+            ]
+            self.emit({"event": "ready", "endpoints": listed})
+        else:
+            e = endpoints[path]
+            self.emit({"event": "endpoint_up", "url": e["url"], "draft": e["draft"]})
+
+    def per_relay(self):
+        """Each relay's Objects sent and dropped, and its queue, by endpoint URL."""
+        out = {}
+        for i, e in enumerate(self.req["endpoints"]):
+            c = self.paths.get(i, {})
+            item = {"objects": c.get("sent_objects"), "dropped": c.get("dropped_objects")}
+            item["queued_bytes"] = c.get("queued_bytes")
+            out[e["url"]] = item
+        return out
 
     def pump(self):
         src = None
@@ -141,6 +178,8 @@ class Feed:
             stats = {"event": "stats", "t": round(t, 3), "tracks": {TS_TRACK: track}}
             stats["input_kbps"] = round((self.input_bytes - last[2]) * 8 / dt / 1000)
             stats["input_dropped"] = self.dropped
+            if self.paths:
+                stats["endpoints"] = self.per_relay()
             self.emit(stats)
             last = (t, sent, self.input_bytes)
 
@@ -171,10 +210,10 @@ def run(req):
     for line in child.stdout:
         tool_stats = stats_counters(line)
         if tool_stats is not None:
-            feed.tool = tool_stats
+            feed.counters(tool_stats)
             continue
         if line.startswith(READY):
-            feed.ready()
+            feed.ready(ready_path(line))
         sys.stderr.write(line)  # [ready], [final] and the rest go to the job log
     rc = child.wait()
     feed.done.set()
@@ -187,8 +226,8 @@ def run(req):
         emit({"event": "done", "reason": "end of source"})
         return 0
     if rc in (0, 1):  # the session ended (lost relay, no subscriber in time) or never opened
-        url = req["endpoints"][0]["url"]
-        emit({"event": "endpoint_lost", "url": url, "reason": f"moq2ts-cli exited {rc}"})
+        for e in req["endpoints"]:
+            emit({"event": "endpoint_lost", "url": e["url"], "reason": f"moq2ts-cli exited {rc}"})
         emit({"event": "done", "reason": f"exit {rc}"})
         return EXIT_UNAVAILABLE
     emit({"event": "done", "reason": f"exit {rc}"})

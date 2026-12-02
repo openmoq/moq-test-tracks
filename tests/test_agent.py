@@ -450,6 +450,97 @@ def test_msfts_caps(root, monkeypatch):
         c.post("/stop-all", headers=AUTH)
 
 
+def _add_other_relay(root, max_endpoints=2):
+    """Relay other beside local; the fake tool publishes to up to max_endpoints relays."""
+    relays = (root / "config" / "relays.yaml").read_text()
+    relays += '  other:\n    endpoints: {moqt: "moqt://127.0.0.2:4433"}\n    drafts: [18, 22]\n'
+    (root / "config" / "relays.yaml").write_text(relays)
+    manifest = root / "adapters" / "fake" / "manifest.yaml"
+    manifest.write_text(
+        manifest.read_text() + f"capabilities: {{max_endpoints: {max_endpoints}}}\n"
+    )
+
+
+@pytest.fixture
+def two_relays(root):
+    _add_other_relay(root)
+    app = create_app(config.load(root), token=TOKEN, work=root / "var" / "jobs", cache=root / "c")
+    with TestClient(app) as c:
+        yield c
+
+
+def _both(content="clock", relays=("local", "other"), **extra):
+    body = {k: v for k, v in _job(content, **extra).items() if k != "relay"}
+    return {**body, "endpoints": [{"relay": r} for r in relays]}
+
+
+def test_one_job_publishes_to_several_relays(two_relays):
+    c = two_relays
+    body = _both()
+    body["endpoints"][1]["draft"] = 22
+    r = c.post("/jobs", json=body, headers=AUTH)
+    assert r.status_code == 201
+    job = r.json()
+    assert job["relay"] == "local" and job["url"] == "moqt://127.0.0.1:4433"
+    assert [(e["relay"], e["url"], e["draft"]) for e in job["endpoints"]] == [
+        ("local", "moqt://127.0.0.1:4433", 18),
+        ("other", "moqt://127.0.0.2:4433", 22),
+    ]
+    _wait(c, job["id"], ("running",))
+    _wait_stats(c, job["id"])
+    now = c.get(f"/jobs/{job['id']}", headers=AUTH).json()
+    assert all(e["up"] and e["stats"]["objects"] >= 0 for e in now["endpoints"])
+    again = c.post("/jobs", json=_both(relays=("other", "local")), headers=AUTH)
+    assert again.json()["joined"] is True and again.json()["id"] == job["id"]
+    part = c.post("/jobs", json=_job(), headers=AUTH)
+    assert part.status_code == 409 and f"job {job['id']} already publishes" in part.text
+    assert "to local" in part.text
+    metrics = c.get("/metrics").text
+    assert f'job_id="{job["id"]}",relay="local+other"' in metrics
+    c.post("/stop-all", headers=AUTH)
+
+
+@pytest.mark.parametrize(
+    "body, text",
+    [
+        (_both(relays=("local", "local")), "more than once"),
+        (_both(relays=("local", "nowhere")), "relay nowhere is not in the allowlist"),
+        ({**_both(), "relay": "local"}, "not both"),
+        ({k: v for k, v in _job().items() if k != "relay"}, "needs a relay"),
+    ],
+)
+def test_endpoint_rejections(two_relays, body, text):
+    r = two_relays.post("/jobs", json=body, headers=AUTH)
+    assert r.status_code == 422 and text in r.text
+
+
+def test_max_endpoints(root):
+    _add_other_relay(root, max_endpoints=1)
+    app = create_app(config.load(root), token=TOKEN, work=root / "var" / "jobs", cache=root / "c")
+    with TestClient(app) as c:
+        r = c.post("/jobs", json=_both(), headers=AUTH)
+        assert r.status_code == 422 and "fake publishes to at most 1 relay(s)" in r.text
+
+
+def test_msfts_cap_counts_each_relay(root, monkeypatch):
+    async def ts_check(self, job):
+        return CheckResult(True, None, ["fake"])
+
+    monkeypatch.setattr(agent.Registry, "_adapter_check", ts_check)
+    _add_other_relay(root)
+    body = {**_both(), "namespace": TS_NS.format("bars", 720), "unrestricted": True}  # 8000
+    (root / "config" / "policy.yaml").write_text(
+        "namespace_prefix: [openmoq]\nglobal: {max_jobs: 8}\nmsfts: {max_total_kbps: 20000}\n"
+    )
+    app = create_app(config.load(root), token=TOKEN, work=root / "var" / "jobs", cache=root / "d")
+    with TestClient(app) as c:
+        assert c.post("/jobs", json=body, headers=AUTH).status_code == 201
+        body["namespace"] = TS_NS.format("noise", 720)
+        full = c.post("/jobs", json=body, headers=AUTH)
+        assert full.status_code == 429 and "16000 in use, this job needs 16000" in full.text
+        c.post("/stop-all", headers=AUTH)
+
+
 def test_clip_views_are_refused(client):
     views = {**_job(), "namespace": f"{CLIP_NS}/1/0/view2"}
     r = client.post("/check", json=views, headers=AUTH)

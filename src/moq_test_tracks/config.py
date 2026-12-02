@@ -231,10 +231,6 @@ def job_errors(
     errors = []
     if mode not in MODES:
         errors.append(f"mode {mode} is not one of {', '.join(MODES)}")
-    if transport not in relay.endpoints:
-        errors.append(f"relay {relay.id} has no {transport} endpoint")
-    if draft not in relay.drafts:
-        errors.append(f"relay {relay.id} does not speak draft {draft}")
     caps = tool.capabilities
     for key, allowed in caps.items():
         if not isinstance(allowed, list) or not hasattr(spec, key):
@@ -242,13 +238,9 @@ def job_errors(
         value = getattr(spec, key)
         if value is not None and value not in allowed:
             errors.append(f"{tool.id} does not support {key} {value}")
-    for key, value in (("mode", mode), ("transport", transport), ("draft", draft)):
-        if key in caps and value not in caps[key]:
-            errors.append(f"{tool.id} does not support {key} {value}")
-    if spec.audio_datagram and transport not in caps.get(
-        "datagram_transport", caps.get("transport", [transport])
-    ):
-        errors.append(f"{tool.id} does not send datagrams over {transport}")
+    if "mode" in caps and mode not in caps["mode"]:
+        errors.append(f"{tool.id} does not support mode {mode}")
+    errors += endpoint_errors(tool, relay, spec, transport=transport, draft=draft)
     if not unrestricted:
         if spec.video_height is not None and spec.video_height > policy.max_height:
             errors.append(f"height {spec.video_height} exceeds the cap {policy.max_height}")
@@ -268,4 +260,22 @@ def job_errors(
             )
     if not 1 <= ttl_s <= max_ttl:
         errors.append(f"ttl {ttl_s} s is outside 1-{max_ttl}")
+    return errors
+
+
+def endpoint_errors(tool: Tool, relay: Relay, spec: TrackSpec, *, transport: str, draft: int):
+    """Reasons one relay endpoint of a job is out of bounds."""
+    errors = []
+    if transport not in relay.endpoints:
+        errors.append(f"relay {relay.id} has no {transport} endpoint")
+    if draft not in relay.drafts:
+        errors.append(f"relay {relay.id} does not speak draft {draft}")
+    caps = tool.capabilities
+    for key, value in (("transport", transport), ("draft", draft)):
+        if key in caps and value not in caps[key]:
+            errors.append(f"{tool.id} does not support {key} {value}")
+    if spec.audio_datagram and transport not in caps.get(
+        "datagram_transport", caps.get("transport", [transport])
+    ):
+        errors.append(f"{tool.id} does not send datagrams over {transport}")
     return errors
