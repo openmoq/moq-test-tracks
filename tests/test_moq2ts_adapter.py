@@ -63,7 +63,7 @@ def test_segment_bytes_and_insecure():
     "change, field",
     [
         ({"fields": {"packaging": "loc"}}, "packaging"),
-        ({"endpoints": [{"url": "a", "draft": 18}] * 2}, "endpoints"),
+        ({"endpoints": [{"url": "a", "draft": 18}, {"url": "b", "draft": 22}]}, "endpoints"),
         ({"tls": {"verify": True, "ca_file": "/ca.pem"}}, "tls"),
     ],
 )
@@ -74,6 +74,57 @@ def test_refuses(change, field):
     req.update(change)
     p = adapter.plan(req)
     assert not p["accept"] and [r["field"] for r in p["reasons"]] == [field]
+
+
+OTHER = {"url": "moqt://other:4433", "transport": "moqt", "draft": 18}
+
+
+def test_plan_for_several_relays():
+    req = _request()
+    req["endpoints"].append(OTHER)
+    argv = adapter.plan(req)["argv"]
+    assert argv[:5] == [
+        "moq2ts-cli", "--endpoint", "moqt://relay:4443", "--endpoint", "moqt://other:4433",
+    ]  # fmt: skip
+    assert argv[argv.index("--draft") + 1] == "18"
+
+
+def test_ready_and_stats_per_relay(monkeypatch):
+    monkeypatch.setattr(adapter, "STATS_S", 0.01)
+    req = _request()
+    req["endpoints"].append(OTHER)
+    emitted = []
+    feed = adapter.Feed(req, None, emitted.append)
+    feed.ready(adapter.ready_path("[ready] path=1 namespace accepted\n"))
+    feed.ready(1)
+    feed.ready(adapter.ready_path("[ready] path=0 namespace accepted\n"))
+    assert emitted == [
+        {
+            "event": "ready",
+            "endpoints": [
+                {"url": "moqt://relay:4443", "draft": 18, "state": "down"},
+                {"url": "moqt://other:4433", "draft": 18, "state": "up"},
+            ],
+        },
+        {"event": "endpoint_up", "url": "moqt://relay:4443", "draft": 18},
+    ]
+    for line in (
+        "[stats] objects=12 bytes=15792 groups=2 sent_objects=18 sent_bytes=23688\n",
+        "[stats] path=0 sent_objects=10 sent_bytes=13160 dropped_objects=0 dropped_bytes=0"
+        " queued_bytes=0\n",
+        "[stats] path=1 sent_objects=8 sent_bytes=10528 dropped_objects=2 dropped_bytes=2632"
+        " queued_bytes=1316\n",
+    ):
+        feed.counters(adapter.stats_counters(line))
+    emitted.clear()
+    threading.Timer(0.015, feed.done.set).start()
+    feed.report()
+    stats = emitted[0]
+    assert stats["tracks"]["program-1"]["objects"] == 18
+    assert stats["endpoints"] == {
+        "moqt://relay:4443": {"objects": 10, "dropped": 0, "queued_bytes": 0},
+        "moqt://other:4433": {"objects": 8, "dropped": 2, "queued_bytes": 1316},
+    }
 
 
 def test_manifest_matches_the_repo_config():

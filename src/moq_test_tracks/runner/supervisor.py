@@ -120,6 +120,11 @@ class Job:
         self.dir.mkdir(parents=True, exist_ok=True)
 
     @property
+    def up_endpoints(self) -> frozenset[str]:
+        """Endpoint URLs the tool last reported up."""
+        return frozenset(self._up)
+
+    @property
     def request_file(self) -> Path:
         return self.dir / "request.json"
 

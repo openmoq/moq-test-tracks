@@ -247,7 +247,11 @@ These rules hold for every tool. They restate the draft operationally.
 - Exit at `ttl_s` regardless. The service also enforces the TTL with signals.
 
 **Fan-out**
-- With several endpoints, publish the same media to each.
+- With several endpoints, publish the same media to each: the same Objects
+  with the same Group and Object IDs, so a subscriber can merge copies or
+  fail over between relays and FETCH by ID. One slow or lost relay must not
+  stall or renumber the others, and a reconnection goes on with the same
+  numbering.
 - If one relay is lost, carry on with the rest and report it. Exit 69 only
   when none remain.
 
@@ -332,6 +336,10 @@ To refuse:
   - The job is `running` from the `ready` event, and `reconnecting` from the
     `endpoint_lost` of its last endpoint up until the next `endpoint_up`.
   - Send `stats` every 1–5 s.
+  - With several endpoints, `tracks` counts all relays together, and
+    `stats` may add `endpoints`: each relay's counters by URL, for example
+    `"endpoints":{"moqt://…":{"objects":360,"dropped":0}}`. The service shows
+    them per relay in the job.
   - An adapter whose tool can't produce these lines translates the tool's
     own output.
 - **Stop.** The service sends the manifest's `stop.signal` to the process

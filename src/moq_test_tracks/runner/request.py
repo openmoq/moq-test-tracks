@@ -38,6 +38,10 @@ def fields_dict(spec: TrackSpec) -> dict:
     }
 
 
+def endpoint(relay: Relay, transport: str, draft: int) -> dict:
+    return {"url": relay.endpoints[transport], "transport": transport, "draft": draft}
+
+
 def build(
     job_id: str,
     namespace: Namespace,
@@ -50,7 +54,9 @@ def build(
     ttl_s: int,
     tls_verify: bool = True,
     clip: dict | None = None,
+    more_endpoints: list[dict] | None = None,
 ) -> dict:
+    """request.json for a job on `relay`, and on each of `more_endpoints` after it."""
     return {
         "contract_version": CONTRACT_VERSION,
         "job_id": job_id,
@@ -60,7 +66,7 @@ def build(
         "tracks": list(spec.tracks),
         "fields": fields_dict(spec),
         "video": [dataclasses.asdict(t) for t in spec.video_set()],
-        "endpoints": [{"url": relay.endpoints[transport], "transport": transport, "draft": draft}],
+        "endpoints": [endpoint(relay, transport, draft), *(more_endpoints or [])],
         "mode": mode,
         "ttl_s": ttl_s,
         "source": None,

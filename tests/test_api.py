@@ -378,6 +378,31 @@ def test_relay_grants(client, stub):
     assert len(stub.posted) == 1
 
 
+def test_endpoints_need_every_relay_granted(client, stub):
+    both = bearer(mint("both", relays=["aiomoqt-relay", "moqx-main"]))
+    two = [{"relay": "aiomoqt-relay", "draft": 22}, {"relay": "moqx-main", "transport": "moqt"}]
+    r = client.post("/api/v1/jobs", json={"preset": "360p", "endpoints": two}, headers=both)
+    assert r.status_code == 201
+    posted = stub.posted[-1]
+    assert "relay" not in posted and "draft" not in posted
+    assert posted["endpoints"] == [
+        {"relay": "aiomoqt-relay", "transport": "moqt", "draft": 22},
+        {"relay": "moqx-main", "transport": "moqt", "draft": None},
+    ]
+    one = bearer(mint("one", relays=["aiomoqt-relay"]))
+    r = client.post("/api/v1/jobs", json={"preset": "360p", "endpoints": two}, headers=one)
+    assert r.status_code == 403 and "may not publish to moqx-main" in r.text
+    for bad, text in (
+        ({"endpoints": []}, "non-empty list"),
+        ({"endpoints": [{"draft": 18}]}, "needs a relay"),
+        ({"endpoints": two, "relay": "moqx-main"}, "not both"),
+        ({"endpoints": [{"relay": "moqx-main", "draft": "x"}]}, "invalid literal"),
+    ):
+        r = client.post("/api/v1/jobs", json={"preset": "360p", **bad}, headers=both)
+        assert r.status_code == 422 and text in r.text, bad
+    assert len(stub.posted) == 1
+
+
 def test_roles(client, keys, stub):
     assert client.get("/api/v1/tools", headers=bearer(keys["view"])).status_code == 200
     assert client.post("/api/v1/jobs", json={}, headers=bearer(keys["view"])).status_code == 403

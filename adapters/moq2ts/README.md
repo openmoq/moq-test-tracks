@@ -10,8 +10,8 @@ TS (packaging `msfts`).
 
 | Request | moq2ts-cli |
 |---------|------------|
-| `endpoints[0].url` | `--endpoint` (one relay) |
-| `endpoints[0].draft` | `--draft N` |
+| `endpoints[].url` | `--endpoint`, once per relay (up to 4): every relay gets the same Objects, each over its own connection and queue |
+| `endpoints[].draft` | `--draft N`, one for all relays; mixed drafts are refused |
 | `tls.verify: false` | `--insecure` |
 | `namespace` | `--namespace`, joined with `/` |
 | packaging `msfts` | `--transparent`: every source packet, nulls included, on track `program-1`, with PAT and PMT in the catalog's `initDataList`, and the timeline track `program-1.timeline` |
@@ -25,6 +25,13 @@ exit. The adapter reports `ready` on the `[ready]` line, and every 2 s a
 `stats` event for `program-1` from the `[stats]` sent counters (`sent_objects`,
 `sent_bytes`), plus the input rate (`input_kbps`). Other output goes to the
 job log.
+
+With several relays, moq2ts-cli prints `[ready] path=N namespace accepted` once
+per relay and a `[stats] path=N …` line per relay after the totals. The adapter
+reports `ready` for the first relay and `endpoint_up` for each later one, and
+adds `endpoints` to `stats`: each relay's `objects` and `dropped` (Objects sent
+and dropped) and `queued_bytes`, by URL. Its reconnect lines don't name the
+relay, so reconnects aren't counted per relay.
 
 Relay loss: moq2ts-cli reconnects in-process (after 2 s, then 2 s longer per
 failed attempt, up to 60 s) and resumes at the next Group. It exits 1 when 10
