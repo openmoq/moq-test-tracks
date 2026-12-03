@@ -17,6 +17,7 @@ publishes but does not encode, so the service supplies the source media.
 | Timing (draft §Timing) | `--timestamp-mapping` |
 | packaging `loc`, video `h264` / `h264cb` | source `mpegts` → `--ts <fifo> --ts-cadence fps=N[/D],gop=M --start-at <source start_us>` |
 | other `loc` video; `cmaf`, `locmaf`; content `clip` | source `mp4` → `--mp4 <file> --loop --packaging loc\|cmaf\|locmaf` |
+| packaging `msfts` | source `mpegts` (the paced TS the moq2ts tool also reads) → `--ts <fifo> --msfts --msfts-packets <ts_packets> --catalog-interval 0 --target-latency 250`: every TS packet on track `program-1` with its timeline `program-1.timeline`, the same Objects and numbering to each relay; `--fetch-history` two groups at the mux rate. Video `mpeg2` and audio `mp2`, `s302m_aac_ac3` are msfts only |
 | video tracks `altN`, `viewN` | `--video-alt one` (ladder) or `each` (views); per track, in order: `--video-label`, `--catalog-bitrate`, and with `mp4` a `--mp4 <file>` |
 | audio delivery `N` | `--audio-frames-per-group N` |
 | audio delivery `dgram` | `--audio-frames-per-group 1 -D` (LOC only) |
@@ -28,7 +29,10 @@ publishes but does not encode, so the service supplies the source media.
 | FETCH (draft §Publisher Behavior) | `--fetch-history <bytes>`: two groups of the larger track at its bitrate, at least 64 KiB; a paused track keeps its open group |
 
 Status: pub_media writes `@mtt` events itself (`--stats-json`); the adapter
-passes them through and sends the rest of its output to the job log.
+passes them through and sends the rest of its output to the job log. With
+several relays it adds `endpoints` to each `stats` event: per relay URL, the
+`objects` and `bytes` sent, summed over the tracks' per-relay `sent` and
+`sent_bytes` lists.
 
 ## Gaps
 
