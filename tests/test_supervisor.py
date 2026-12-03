@@ -188,6 +188,26 @@ def test_run_events_and_stop(fake_tool, tmp_path):
     assert request["contract_version"] == 2 and request["mode"] == "publish"
 
 
+def test_extend_moves_the_ttl(fake_tool, tmp_path):
+    job = _job(fake_tool, tmp_path, ttl=1)
+
+    async def go():
+        check = await job.check()
+        extended = []
+
+        def on_event(e):
+            if e["event"] == "stats" and not extended:
+                extended.append(1)
+                job.extend(1.6)
+
+        t0 = time.monotonic()
+        rc = await job.run(check, on_event, lambda line: None)
+        return rc, time.monotonic() - t0
+
+    rc, took = asyncio.run(go())
+    assert rc == EXIT_OK and job.state == "expired" and 1.5 < took < 3
+
+
 def test_ttl_expires(fake_tool, tmp_path):
     job = _job(fake_tool, tmp_path, ttl=1)
     rc, events, _ = _collect(job)

@@ -110,6 +110,7 @@ class Job:
         self.state = "requested"
         self.expired = False
         self._deadline: float | None = None  # monotonic end of the TTL, set by the first run
+        self._ttl_timer: asyncio.TimerHandle | None = None
         self._stop_requested = asyncio.Event()
         self._kill_requested = False
         self._up: set[str] = set()  # endpoint URLs the tool reports up
@@ -294,6 +295,13 @@ class Job:
                 _killpg(p.pid, signal.SIGKILL)
                 await p.wait()
 
+    def extend(self, ttl_s: float) -> None:
+        """Move the end of the TTL to ttl_s seconds from now, without touching the tool."""
+        self._deadline = time.monotonic() + ttl_s
+        if self._ttl_timer is not None:
+            self._ttl_timer.cancel()
+            self._ttl_timer = asyncio.get_running_loop().call_later(self.remaining(), self._expire)
+
     def remaining(self) -> float:
         """Seconds left of the TTL."""
         if self._deadline is None:
@@ -399,7 +407,7 @@ class Job:
             self.stop()
         if self._deadline is None:
             self._deadline = time.monotonic() + self.request["ttl_s"]
-        ttl = asyncio.get_running_loop().call_later(self.remaining(), self._expire)
+        self._ttl_timer = asyncio.get_running_loop().call_later(self.remaining(), self._expire)
         log = (self.dir / "log").open("a")
 
         def logline(line: str) -> None:
@@ -443,7 +451,8 @@ class Job:
             await asyncio.gather(read_stdout(), read_stderr())
             rc = await adapter.wait()
         finally:
-            ttl.cancel()
+            self._ttl_timer.cancel()
+            self._ttl_timer = None
             watcher.cancel()
             await self._stop_source()
             log.close()
