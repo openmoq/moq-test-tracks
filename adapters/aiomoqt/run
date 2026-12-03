@@ -27,6 +27,7 @@ TARGET_LATENCY_MS = 250  # draft §Tracks
 FETCH_GROUPS = 2  # history holds the current and previous group
 FETCH_FLOOR = 64 << 10
 AUDIO_FRAME_MS = Fraction(1024, 48)  # AAC at 48 kHz; Opus frames are shorter
+TS_CODECS = {"video_codec": ("mpeg2",), "audio_codec": ("mp2", "s302m_aac_ac3")}  # msfts only
 
 
 def plan(req, python=sys.executable):
@@ -48,8 +49,17 @@ def plan(req, python=sys.executable):
         refuse("endpoints", "all endpoints must use the same draft")
     if req["tls"].get("ca_file"):
         refuse("tls", "pub_media has no CA file option")
+    if packaging == "msfts":
+        if f["catalog"] != "msf":
+            refuse("catalog", "msfts needs the catalog")
+    else:
+        for field, codecs in TS_CODECS.items():
+            if f[field] in codecs:
+                refuse(field, f"{f[field]} is msfts only")
     if reasons:
         return {"accept": False, "reasons": reasons}
+    if packaging == "msfts":
+        return _msfts_plan(req, python)
 
     # Clips encode once into a cached loop; only synthetic LOC H.264 encodes live.
     live = packaging == "loc" and f["video_codec"] in ("h264", "h264cb") and f["content"] != "clip"
@@ -103,6 +113,45 @@ def plan(req, python=sys.executable):
     return {"accept": True, "source": source, "argv": argv, "notes": notes}
 
 
+def _msfts_plan(req, python):
+    """pub_media --msfts: the service's paced TS, every packet unmodified, the same Objects
+    and numbering to each relay."""
+    f, endpoints = req["fields"], req["endpoints"]
+    path = (req.get("source") or {}).get("path", "<source>")
+    history = max(FETCH_FLOOR, FETCH_GROUPS * f["group_ms"] * f["mux_kbps"] // 8)
+    argv = [python, "-u", "-m", "aiomoqt.tools.pub_media", *(e["url"] for e in endpoints)]
+    argv += ["-N", "/".join(req["namespace"]), "--draft", str(endpoints[0]["draft"])]
+    argv += ["-t", str(f["duration_s"] or 0), "--forward", "1", "--stats", "2", "--stats-json"]
+    argv += ["--timestamp-mapping", "--reconnect", "--fetch-history", str(history)]
+    argv.append("--pub-ns" if req["mode"] == "namespace" else "--pub-both")
+    if not req["tls"].get("verify", True):
+        argv.append("-k")
+    argv += ["--ts", path, "--msfts", "--msfts-packets", str(f["ts_packets"])]
+    argv += ["--catalog-interval", "0", "--target-latency", str(TARGET_LATENCY_MS)]
+    return {"accept": True, "source": "mpegts", "argv": argv, "notes": []}
+
+
+def with_relays(event, endpoints):
+    """A stats event with `endpoints`: each relay's Objects and bytes sent, summed over the
+    tracks' per-relay `sent` and `sent_bytes` lists (pub_media lists relays in URL order)."""
+    if event.get("event") != "stats" or len(endpoints) < 2:
+        return event
+    per = [{"objects": 0, "bytes": 0} for _ in endpoints]
+    found = False
+    for track in (event.get("tracks") or {}).values():
+        if not isinstance(track, dict):
+            continue
+        for key, field in (("sent", "objects"), ("sent_bytes", "bytes")):
+            counts = track.get(key)
+            if isinstance(counts, list) and len(counts) == len(endpoints):
+                found = True
+                for i, n in enumerate(counts):
+                    per[i][field] += n
+    if not found:
+        return event
+    return {**event, "endpoints": {e["url"]: per[i] for i, e in enumerate(endpoints)}}
+
+
 def _fetch_history(f):
     """--fetch-history bytes, one size for every track: FETCH_GROUPS of the larger track."""
     sizes = [FETCH_FLOOR]
@@ -142,7 +191,8 @@ def run(req):
             sys.stderr.write(line)
             continue
         done = done or event.get("event") == "done"
-        sys.stdout.write(line)
+        out = with_relays(event, req["endpoints"])
+        sys.stdout.write(line if out is event else "@mtt " + json.dumps(out) + "\n")
         sys.stdout.flush()
     rc = child.wait()
     if not done:

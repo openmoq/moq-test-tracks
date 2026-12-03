@@ -3,7 +3,7 @@ contract_version: 2
 id: aiomoqt
 name: aiomoqt pub_media
 repository: https://github.com/gmarzot/aiomoqt
-version: 0.15.0rc2
+version: 0.15.0.dev1609+g0576d7c
 protocols: [mtt_00]
 sources: [mpegts, mp4]
 stop:
@@ -12,9 +12,9 @@ stop:
 capabilities:
   catalog: [msf, none]
   init_data: [catalog, track, object]
-  packaging: [loc, cmaf, locmaf]
-  video_codec: [h264, h264cb, h265, av1, none]
-  audio_codec: [aac, opus, none]
+  packaging: [loc, cmaf, locmaf, msfts]
+  video_codec: [h264, h264cb, h265, av1, mpeg2, none]
+  audio_codec: [aac, opus, mp2, s302m_aac_ac3, none]
   audio_delivery_mode: [stream, dgram]
   transport: [moqt, webtransport]
   datagram_transport: [moqt, webtransport]

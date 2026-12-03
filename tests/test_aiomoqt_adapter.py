@@ -222,6 +222,61 @@ def test_run_exit_codes(fake_pub_media, capfd, code, expected):
     assert json.loads(out.removeprefix("@mtt ")) == {"event": "done", "reason": f"exit {code}"}
 
 
+TS_NS = "openmoq/aiomoqt/mtt_00/clock/msfts/mpeg2/720/25/mp2/2/msf/catalog/1000/_/0/_/8000/348"
+OTHER = {"url": "moqt://other:4433", "transport": "moqt", "draft": 18}
+
+
+def _ts_request(mode="namespace"):
+    namespace = from_slash(TS_NS)
+    spec = decode(namespace).spec
+    req = build("j", namespace, spec, RELAY, transport="moqt", draft=18, mode=mode, ttl_s=30)
+    req["source"] = {"path": "/work/source.ts"}
+    return req
+
+
+def test_msfts_publishes_the_ts_to_every_relay():
+    req = _ts_request()
+    req["endpoints"].append(OTHER)
+    p = adapter.plan(req, python="py")
+    assert p["accept"] and p["source"] == "mpegts"
+    argv = p["argv"]
+    assert argv[4:6] == ["moqt://relay:4433", "moqt://other:4433"]
+    i = argv.index("--ts")
+    assert argv[i : i + 5] == ["--ts", "/work/source.ts", "--msfts", "--msfts-packets", "348"]
+    assert argv[argv.index("--fetch-history") + 1] == str(2 * 1000 * 8000 // 8)
+    assert "--pub-ns" in argv and "--catalog-interval" in argv and "--target-latency" in argv
+    for flag in ("--packaging", "--init-data", "--no-audio", "--catalog-bitrate", "--ts-cadence"):
+        assert flag not in argv
+
+
+@pytest.mark.parametrize(
+    "changes, field",
+    [
+        (dict(video_codec="mpeg2"), "video_codec"),
+        (dict(audio_codec="mp2"), "audio_codec"),
+    ],
+)
+def test_ts_codecs_are_msfts_only(changes, field):
+    p = adapter.plan(_request(**changes))
+    assert not p["accept"] and [r["field"] for r in p["reasons"]] == [field]
+
+
+def test_stats_gain_per_relay_counts():
+    endpoints = [{"url": "a"}, {"url": "b"}]
+    tracks = {
+        "program-1": {"objects": 9, "sent": [5, 4], "sent_bytes": [500, 400]},
+        "program-1.timeline": {"objects": 2, "sent": [1, 1], "sent_bytes": [10, 10]},
+    }
+    event = {"event": "stats", "t": 2.0, "tracks": tracks}
+    out = adapter.with_relays(event, endpoints)
+    assert out["endpoints"] == {
+        "a": {"objects": 6, "bytes": 510},
+        "b": {"objects": 5, "bytes": 410},
+    }
+    assert adapter.with_relays(event, endpoints[:1]) is event
+    assert adapter.with_relays({"event": "ready"}, endpoints) == {"event": "ready"}
+
+
 def test_check_mode_process(tmp_path):
     for changes, code in (({}, 0), ({"content": "clip"}, 64)):
         path = tmp_path / "request.json"

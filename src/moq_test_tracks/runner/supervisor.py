@@ -408,7 +408,7 @@ class Job:
         if self._deadline is None:
             self._deadline = time.monotonic() + self.request["ttl_s"]
         self._ttl_timer = asyncio.get_running_loop().call_later(self.remaining(), self._expire)
-        log = (self.dir / "log").open("a")
+        log = (self.dir / "log").open("a", buffering=1)  # line-buffered: readable while running
 
         def logline(line: str) -> None:
             log.write(line + "\n")

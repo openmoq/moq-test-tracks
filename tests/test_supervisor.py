@@ -188,6 +188,24 @@ def test_run_events_and_stop(fake_tool, tmp_path):
     assert request["contract_version"] == 2 and request["mode"] == "publish"
 
 
+def test_log_file_is_current_while_running(fake_tool, tmp_path):
+    job = _job(fake_tool, tmp_path)
+    seen = []
+
+    async def go():
+        check = await job.check()
+
+        def on_event(e):
+            if e["event"] == "stats" and not seen:
+                seen.append("plain log line" in (job.dir / "log").read_text())
+                job.stop()
+
+        return await job.run(check, on_event, lambda line: None)
+
+    assert asyncio.run(go()) == EXIT_OK
+    assert seen == [True]
+
+
 def test_extend_moves_the_ttl(fake_tool, tmp_path):
     job = _job(fake_tool, tmp_path, ttl=1)
 

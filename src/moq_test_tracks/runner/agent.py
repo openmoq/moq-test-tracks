@@ -674,7 +674,7 @@ def create_app(cfg: Config, *, token: str, work: Path, cache: Path, nice: int = 
         except Rejected as e:
             raise reject(e) from None
 
-    @app.patch("/jobs/{job_id}", dependencies=[Depends(auth)])
+    @app.post("/jobs/{job_id}/extend", dependencies=[Depends(auth)])
     async def extend_job(job_id: str, body: ExtendIn) -> dict:
         try:
             return registry.extend(job_id, body).summary()

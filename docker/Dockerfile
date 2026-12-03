@@ -2,10 +2,12 @@
 # One image for both services: `mtt api` and `mtt runner` (deploy/compose.yaml).
 
 FROM python:3.12-slim-bookworm AS build
+# git: aiomoqt is pinned to a commit until a PyPI release carries it.
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-ARG AIOMOQT="aiomoqt==0.15.0rc2"
+ARG AIOMOQT="aiomoqt @ git+https://github.com/gmarzot/aiomoqt@0576d7c59626ac0a52fa835fb847d4d7a418da8c"
 ARG AIOPQUIC="aiopquic==0.8.0rc2"
 RUN pip wheel --no-cache-dir --wheel-dir /wheels . "${AIOMOQT}" "${AIOPQUIC}"
 

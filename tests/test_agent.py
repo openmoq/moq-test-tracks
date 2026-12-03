@@ -317,7 +317,7 @@ def test_admin_ttl(client):
 def test_extend(client):
     job = client.post("/jobs", json=_job(owner="k1"), headers=AUTH).json()
     _wait(client, job["id"], ("running",))
-    r = client.patch(f"/jobs/{job['id']}", json={"ttl_s": 99}, headers=AUTH)
+    r = client.post(f"/jobs/{job['id']}/extend", json={"ttl_s": 99}, headers=AUTH)
     assert r.status_code == 200 and r.json()["id"] == job["id"]
     assert abs(r.json()["expires"] - (time.time() + 99)) < 2
     for body, text in (
@@ -325,12 +325,12 @@ def test_extend(client):
         ({"ttl_s": 999999, "unrestricted": True}, "outside 1-86400"),
         ({"ttl_s": 0}, "outside 1-3600"),
     ):
-        r = client.patch(f"/jobs/{job['id']}", json=body, headers=AUTH)
+        r = client.post(f"/jobs/{job['id']}/extend", json=body, headers=AUTH)
         assert r.status_code == 422 and text in r.text
-    assert client.patch("/jobs/j_nope", json={"ttl_s": 9}, headers=AUTH).status_code == 404
+    assert client.post("/jobs/j_nope/extend", json={"ttl_s": 9}, headers=AUTH).status_code == 404
     client.delete(f"/jobs/{job['id']}", headers=AUTH)
     _wait(client, job["id"], ("ended",))
-    gone = client.patch(f"/jobs/{job['id']}", json={"ttl_s": 9}, headers=AUTH)
+    gone = client.post(f"/jobs/{job['id']}/extend", json={"ttl_s": 9}, headers=AUTH)
     assert gone.status_code == 409 and "is ended" in gone.text
     with client.stream("GET", f"/jobs/{job['id']}/events", headers=AUTH) as r:
         assert '"extended"' in "".join(r.iter_text())

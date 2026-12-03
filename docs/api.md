@@ -52,7 +52,7 @@ The dashboard exchanges a token for a session cookie of at most 12 hours at
 | GET | `/api/v1/jobs?active=true` | view | List jobs |
 | GET | `/api/v1/jobs/{id}` | view | One job |
 | GET | `/api/v1/jobs/{id}/events` | view | Server-sent events for a job |
-| PATCH | `/api/v1/jobs/{id}` | run | Extend a running job (owner or admin): `{"ttl_s": N}` |
+| POST | `/api/v1/jobs/{id}/extend` | run | Extend a running job (owner or admin): `{"ttl_s": N}` |
 | DELETE | `/api/v1/jobs/{id}` | run | Stop the job (owner or admin); `?force=1` kills it |
 | POST | `/api/v1/admin/stop-all` | admin | Stop every job |
 
@@ -168,7 +168,7 @@ the requested relays is refused with 409.
 States: `checked`, `starting`, `running`, `stopping`, then `ended`, `expired`
 (TTL reached), `killed` or `failed`. A job is publishing from `running`.
 
-`PATCH /api/v1/jobs/{id}` with `{"ttl_s": N}` moves a running job's expiry to
+`POST /api/v1/jobs/{id}/extend` with `{"ttl_s": N}` moves a running job's expiry to
 N seconds from now. The publisher keeps running, with no gap and the same
 Group numbering. N is bounded like a new job's TTL: the token's limit, the
 global cap for unrestricted and admin tokens, and `msfts.max_ttl_s` for msfts
