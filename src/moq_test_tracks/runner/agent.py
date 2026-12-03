@@ -71,6 +71,11 @@ class JobIn(BaseModel):
     unrestricted: bool = False  # exempt from per-token limits; set by the api service
 
 
+class ExtendIn(BaseModel):
+    ttl_s: int
+    unrestricted: bool = False  # set by the api service
+
+
 class Rejected(Exception):
     def __init__(self, status: int, errors: list[str]):
         self.status = status
@@ -97,6 +102,7 @@ class Entry:
     last_state: str = ""
     restarts: int = 0
     owner_name: str | None = None
+    expires: float = 0.0  # wall clock; set at start, moved by extend
 
     @property
     def id(self) -> str:
@@ -140,7 +146,7 @@ class Entry:
             "mode": req["mode"],
             "ttl_s": req["ttl_s"],
             "created": self.created,
-            "expires": self.created + req["ttl_s"],
+            "expires": self.expires,
             "owner": self.owner,
             "owner_name": self.owner_name,
             "endpoints": self._endpoints(),
@@ -347,9 +353,11 @@ class Registry:
                         f" ({used} in use, this job needs {need})"
                     ],
                 )
+        now = time.time()
         entry = Entry(
-            job, namespace, relays, body.owner, time.time(), check, owner_name=body.owner_name
-        )
+            job, namespace, relays, body.owner, now, check, owner_name=body.owner_name,
+            expires=now + ttl,
+        )  # fmt: skip
         self.jobs[entry.id] = entry
         entry.sync_state()
         entry.task = asyncio.create_task(self._run(entry))
@@ -403,6 +411,24 @@ class Registry:
         if entry.active:
             entry.job.kill() if force else entry.job.stop()
             entry.sync_state()
+        return entry
+
+    def extend(self, job_id: str, body: ExtendIn) -> Entry:
+        """Renew a running job's lease to ttl_s from now, within the limits of a new job."""
+        entry = self.jobs.get(job_id)
+        if entry is None:
+            raise Rejected(404, [f"no job {job_id}"])
+        if not entry.active or entry.job.state == "stopping":
+            raise Rejected(409, [f"job {job_id} is {entry.job.state}"])
+        policy = self.cfg.policy
+        most = policy.global_max_ttl_s if body.unrestricted else policy.max_ttl_s
+        if entry.job.spec.is_ts:
+            most = min(most, policy.msfts_max_ttl_s)
+        if not 1 <= body.ttl_s <= most:
+            raise Rejected(422, [f"ttl {body.ttl_s} s is outside 1-{most}"])
+        entry.job.extend(body.ttl_s)
+        entry.expires = time.time() + body.ttl_s
+        entry.publish("event", {"event": "extended", "ttl_s": body.ttl_s, "expires": entry.expires})
         return entry
 
     def stop_all(self) -> int:
@@ -645,6 +671,13 @@ def create_app(cfg: Config, *, token: str, work: Path, cache: Path, nice: int = 
     async def stop_job(job_id: str, force: bool = False) -> dict:
         try:
             return registry.stop(job_id, force).summary()
+        except Rejected as e:
+            raise reject(e) from None
+
+    @app.post("/jobs/{job_id}/extend", dependencies=[Depends(auth)])
+    async def extend_job(job_id: str, body: ExtendIn) -> dict:
+        try:
+            return registry.extend(job_id, body).summary()
         except Rejected as e:
             raise reject(e) from None
 

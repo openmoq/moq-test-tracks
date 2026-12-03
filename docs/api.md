@@ -52,6 +52,7 @@ The dashboard exchanges a token for a session cookie of at most 12 hours at
 | GET | `/api/v1/jobs?active=true` | view | List jobs |
 | GET | `/api/v1/jobs/{id}` | view | One job |
 | GET | `/api/v1/jobs/{id}/events` | view | Server-sent events for a job |
+| POST | `/api/v1/jobs/{id}/extend` | run | Extend a running job (owner or admin): `{"ttl_s": N}` |
 | DELETE | `/api/v1/jobs/{id}` | run | Stop the job (owner or admin); `?force=1` kills it |
 | POST | `/api/v1/admin/stop-all` | admin | Stop every job |
 
@@ -167,6 +168,12 @@ the requested relays is refused with 409.
 States: `checked`, `starting`, `running`, `stopping`, then `ended`, `expired`
 (TTL reached), `killed` or `failed`. A job is publishing from `running`.
 
+`POST /api/v1/jobs/{id}/extend` with `{"ttl_s": N}` moves a running job's expiry to
+N seconds from now. The publisher keeps running, with no gap and the same
+Group numbering. N is bounded like a new job's TTL: the token's limit, the
+global cap for unrestricted and admin tokens, and `msfts.max_ttl_s` for msfts
+jobs. A job that is stopping or has ended can't be extended (409).
+
 If the tool loses every relay (for example when a relay restarts), the job
 is `reconnecting` until one is back. aiomoqt redials the relay itself, 1, 2,
 4… s apart (at most 30 s), and its media timeline runs on meanwhile. A tool
@@ -181,7 +188,7 @@ at 2160p.
 | Event | Data |
 |-------|------|
 | `state` | `{"state": …, "exit_code": …}` |
-| `event` | the tool's status: `ready`, `anchor` (`start_us`, the capture time of the first group, and each track's timescale and multipliers), `stats` (per-track objects, groups, kbps), `endpoint_lost`, `endpoint_up`, `done`; and the service's `restart` (`attempt`, `delay_s`, `exit_code`) |
+| `event` | the tool's status: `ready`, `anchor` (`start_us`, the capture time of the first group, and each track's timescale and multipliers), `stats` (per-track objects, groups, kbps), `endpoint_lost`, `endpoint_up`, `done`; and the service's `restart` (`attempt`, `delay_s`, `exit_code`) and `extended` (`ttl_s`, `expires`) |
 | `log` | one line of the tool's log |
 
 A restart of the service itself still ends running jobs, and their records
@@ -196,7 +203,7 @@ tuple field.
 |--------|---------|
 | 401 | no token, or an invalid, expired or revoked one |
 | 403 | the role is too low, a relay the token does not grant, a stop by someone other than the owner, or a cross-origin cookie request |
-| 409 | another job publishes the namespace to some of the requested relays |
+| 409 | another job publishes the namespace to some of the requested relays, or the job to extend is stopping or has ended |
 | 422 | invalid parameters or namespace, a relay or draft not allowed, the tool cannot produce it, or the job alone exceeds the live encode cap |
 | 429 | a cap is reached (jobs, live encodes, per-token jobs); retry later |
 | 503 | the runner is unreachable |
