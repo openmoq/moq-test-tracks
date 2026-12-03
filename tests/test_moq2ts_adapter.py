@@ -141,7 +141,7 @@ def test_manifest_matches_the_repo_config():
         cfg.tools["aiomoqt"], cfg.relays["aiomoqt-relay"], spec, mode="publish",
         transport="moqt", draft=18, ttl_s=600, policy=cfg.policy, unrestricted=True,
     )  # fmt: skip
-    assert "aiomoqt does not support packaging msfts" in aiomoqt
+    assert aiomoqt == []  # both tools publish msfts
 
 
 FAKE_TOOL = """\
