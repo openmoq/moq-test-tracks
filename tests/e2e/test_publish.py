@@ -159,7 +159,9 @@ def test_publish(shape, root, relay, tmp_path, record_property):
     try:
         job.wait_ready(60)
         tracks = asyncio.run(
-            subscribe(relay, namespace, names, draft=DRAFT, timeout=DURATION_S + 20)
+            subscribe(
+                relay, namespace, names, draft=DRAFT, timeout=DURATION_S + 20, join=("catalog",)
+            )
         )
         rc = job.finish(30)
     finally:

@@ -40,10 +40,19 @@ class Track:
 
 
 async def subscribe(
-    url: str, namespace: str, names: list[str], *, draft: int, timeout: float, linger: float = 2.0
+    url: str,
+    namespace: str,
+    names: list[str],
+    *,
+    draft: int,
+    timeout: float,
+    linger: float = 2.0,
+    join: tuple[str, ...] = (),
 ) -> dict[str, Track]:
     """Subscribe to each track, then wait for PUBLISH_DONE on all of them
-    (or `timeout`), and `linger` more for objects that follow it."""
+    (or `timeout`), and `linger` more for objects that follow it. Tracks in
+    `join` also fetch their current group, as a late joiner takes a catalog
+    sent once."""
     r = parse_relay_url(url)
     client = MOQTClient(r.host, r.port, path=r.path or "", use_quic=r.use_quic,
                         supported_drafts=[draft])  # fmt: skip
@@ -79,9 +88,14 @@ async def subscribe(
     async with client.connect() as session:
         await session.client_session_init()
         for t in tracks.values():
-            reply = await session.subscribe(namespace=namespace, track_name=t.name,
-                                            wait_response=True, on_object=on_object(t),
-                                            on_done=on_done(t))  # fmt: skip
+            if t.name in join:
+                reply, _ = await session.join(namespace, t.name, wait_response=True,
+                                              on_object=on_object(t))  # fmt: skip
+                session.register_publish_done_handler(reply.request_id, on_done(t))
+            else:
+                reply = await session.subscribe(namespace=namespace, track_name=t.name,
+                                                wait_response=True, on_object=on_object(t),
+                                                on_done=on_done(t))  # fmt: skip
             t.reply = type(reply).__name__
         try:
             await asyncio.wait_for(finished.wait(), timeout)
