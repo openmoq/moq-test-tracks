@@ -409,6 +409,24 @@ def create_app(
         db.audit("job_killed" if force else "job_stopped", p.token_id, client_ip(request), job_id)
         return result
 
+    @app.post("/api/v1/jobs/{job_id}/extend")
+    async def extend(job_id: str, request: Request, p: Principal = as_run) -> dict:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        ttl = data.get("ttl_s") if isinstance(data, dict) else None
+        if not isinstance(ttl, int) or isinstance(ttl, bool):
+            raise HTTPException(422, {"errors": ["expected a JSON body with ttl_s in seconds"]})
+        current = await call_runner("GET", f"/jobs/{job_id}")
+        if current.get("owner") != p.token_id and not p.can("admin"):
+            raise HTTPException(403, {"errors": ["only the job's owner or an admin can extend it"]})
+        result = await call_runner(
+            "POST", f"/jobs/{job_id}/extend", json={"ttl_s": ttl, "unrestricted": p.exempt}
+        )
+        db.audit("job_extended", p.token_id, client_ip(request), f"{job_id} {ttl}")
+        return result
+
     @app.post("/api/v1/admin/stop-all")
     async def stop_all(request: Request, p: Principal = as_admin) -> dict:
         result = await call_runner("POST", "/stop-all")

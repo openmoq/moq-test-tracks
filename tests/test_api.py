@@ -36,6 +36,7 @@ class StubRunner:
     def __init__(self):
         self.jobs = {}
         self.posted = []
+        self.extended = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path, method = request.url.path, request.method
@@ -64,6 +65,8 @@ class StubRunner:
             return httpx.Response(200, text='event: state\ndata: {"state": "running"}\n\n')
         if method == "DELETE":
             self.jobs[job_id]["state"] = "stopping"
+        if path.endswith("/extend"):
+            self.extended.append(json.loads(request.content))
         return httpx.Response(200, json=self.jobs[job_id])
 
 
@@ -428,6 +431,18 @@ def test_roles(client, keys, stub):
     assert (
         client.delete(f"/api/v1/jobs/{job['id']}", headers=bearer(keys["admin"])).status_code == 200
     )
+    path = f"/api/v1/jobs/{job['id']}/extend"
+    assert client.post(path, json={"ttl_s": 600}, headers=bearer(other)).status_code == 403
+    assert client.post(path, json={"ttl_s": 600}, headers=bearer(keys["run"])).status_code == 200
+    assert client.post(path, json={"ttl_s": 600}, headers=bearer(keys["admin"])).status_code == 200
+    assert stub.extended == [
+        {"ttl_s": 600, "unrestricted": False},
+        {"ttl_s": 600, "unrestricted": True},
+    ]
+    for bad in ({}, {"ttl_s": "600"}, {"ttl_s": True}):
+        assert client.post(path, json=bad, headers=bearer(keys["run"])).status_code == 422
+    run = {**bearer(keys["run"]), "content-type": "application/json"}
+    assert client.post(path, content=b"{not json", headers=run).status_code == 422
     assert client.post("/api/v1/admin/stop-all", headers=bearer(keys["run"])).status_code == 403
     assert client.post("/api/v1/admin/stop-all", headers=bearer(keys["admin"])).status_code == 200
     actions = [r["action"] for r in client.app.state.db.query("SELECT action FROM audit")]
