@@ -40,6 +40,7 @@ How to add an entry: see [CONTRIBUTING.md](/CONTRIBUTING.md#changelog).
 
 ## Changed
 
+- The moq2ts tool runs moq2ts-cli 1.4.0-rc5. Each live Group starts at its random access point, so a Group's last Object is short, as with the aiomoqt tool (moq2ts#83). The session also stays open briefly after a source ends (moq2ts#85).
 - aiomoqt 0.15.0rc3 on aiopquic 0.8.0rc3, from PyPI, in place of the git pin; the build stage no longer installs git. `docs/local.md` installs the same aiomoqt.
 - aiomoqt jobs publish the catalog once, and again only when it changes (`--catalog-interval 0`), instead of a copy every second. Late joiners get it from the relay.
 - `global.max_jobs` and the aiomoqt tool's `max_jobs` are 32, so other callers' jobs still fit beside a set of standing streams. The live-encode cap still guards CPU.
