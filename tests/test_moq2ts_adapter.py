@@ -122,8 +122,8 @@ def test_ready_and_stats_per_relay(monkeypatch):
     stats = emitted[0]
     assert stats["tracks"]["program-1"]["objects"] == 18
     assert stats["endpoints"] == {
-        "moqt://relay:4443": {"objects": 10, "dropped": 0, "queued_bytes": 0},
-        "moqt://other:4433": {"objects": 8, "dropped": 2, "queued_bytes": 1316},
+        "moqt://relay:4443": {"objects": 10, "bytes": 13160, "dropped": 0, "queued_bytes": 0},
+        "moqt://other:4433": {"objects": 8, "bytes": 10528, "dropped": 2, "queued_bytes": 1316},
     }
 
 
