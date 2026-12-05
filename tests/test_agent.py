@@ -519,6 +519,13 @@ def test_one_job_publishes_to_several_relays(two_relays):
     assert "to local" in part.text
     metrics = c.get("/metrics").text
     assert f'job_id="{job["id"]}",relay="local+other"' in metrics
+    for relay in ("local", "other"):
+        labels = f'job_id="{job["id"]}",relay="local+other",content="clock",packaging="loc",'
+        labels += f'video="180p30",endpoint="{relay}"'
+        assert f"mtt_job_endpoint_objects_total{{{labels}}} " in metrics
+        assert f"mtt_job_endpoint_bytes_total{{{labels}}} " in metrics
+        assert f"mtt_job_endpoint_dropped_total{{{labels}}} 2" in metrics
+        assert f"mtt_job_endpoint_queued_bytes{{{labels}}} 1316" in metrics
     c.post("/stop-all", headers=AUTH)
 
 

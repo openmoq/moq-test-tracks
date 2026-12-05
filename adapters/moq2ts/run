@@ -116,11 +116,12 @@ class Feed:
             self.emit({"event": "endpoint_up", "url": e["url"], "draft": e["draft"]})
 
     def per_relay(self):
-        """Each relay's Objects sent and dropped, and its queue, by endpoint URL."""
+        """Each relay's Objects and bytes sent, Objects dropped, and its queue, by endpoint URL."""
         out = {}
         for i, e in enumerate(self.req["endpoints"]):
             c = self.paths.get(i, {})
-            item = {"objects": c.get("sent_objects"), "dropped": c.get("dropped_objects")}
+            item = {"objects": c.get("sent_objects"), "bytes": c.get("sent_bytes")}
+            item["dropped"] = c.get("dropped_objects")
             item["queued_bytes"] = c.get("queued_bytes")
             out[e["url"]] = item
         return out
