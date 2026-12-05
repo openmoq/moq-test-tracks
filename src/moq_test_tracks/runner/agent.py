@@ -46,6 +46,7 @@ RESTART_BACKOFF_S = 1.0
 RESTART_BACKOFF_MAX_S = 30.0
 RESTART_MAX = 20
 RESTART_STABLE_S = 60.0
+SHUTDOWN_MARGIN_S = 2.0  # past the longest tool grace; within compose's stop_grace_period
 
 LIVE_UNIT = 1920 * 1080 * 30  # pixel rate of one 1080p30 encode
 LIVE_FLOOR = Fraction(1, 4)
@@ -446,6 +447,14 @@ class Registry:
             e.sync_state()
         return len(active)
 
+    async def shutdown(self) -> None:
+        """Stop every job and wait for its tool to exit, so it can close its relay sessions."""
+        tasks = [e.task for e in self.active() if e.task is not None]
+        self.stop_all()
+        if tasks:
+            grace = max((t.grace_s for t in self.cfg.tools.values()), default=0.0)
+            await asyncio.wait(tasks, timeout=grace + SHUTDOWN_MARGIN_S)
+
     def metrics(self) -> str:
         """Prometheus text exposition: job counts against the caps, and per-job state, restarts,
         bitrate, send rate, forwarding peers and drops, and per-relay send counters."""
@@ -625,7 +634,7 @@ def create_app(cfg: Config, *, token: str, work: Path, cache: Path, nice: int = 
         work.mkdir(parents=True, exist_ok=True)
         sweep_orphans(work)
         yield
-        registry.stop_all()
+        await registry.shutdown()
 
     app = FastAPI(title="mtt runner", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.registry = registry

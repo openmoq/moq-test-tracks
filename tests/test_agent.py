@@ -141,6 +141,17 @@ def test_ttl_ends_reconnecting(client, relay_loss, monkeypatch):
     assert _wait(client, job["id"], ("expired",), timeout=5)["restarts"] == 1
 
 
+def test_shutdown_waits_for_the_tools(root):
+    app = create_app(config.load(root), token=TOKEN, work=root / "var" / "jobs", cache=root / "c")
+    with TestClient(app) as c:
+        job = c.post("/jobs", json=_job(), headers=AUTH).json()
+        _wait(c, job["id"], ("running",))
+    entry = app.state.registry.jobs[job["id"]]
+    assert entry.job.state == "ended" and entry.exit_code == 0  # the tool exited on its signal
+    done = [i for i in entry.backlog if i["kind"] == "event" and i["data"].get("event") == "done"]
+    assert done
+
+
 def test_metrics(client):
     r = client.get("/metrics")  # no runner token, like /healthz
     assert (
