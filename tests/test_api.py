@@ -621,10 +621,18 @@ def test_quiet_windows(client, keys, tmp_path):
     assert first["start"].endswith("Z") and first["end"].endswith("Z")
     assert client.get("/api/v1/quiet", headers=view).json() == {"quiet": True, "windows": [first]}
 
+    db, day = client.app.state.db, 86400
+    for quiet_id, ended in (("q_old", time.time() - 8 * day), ("q_recent", time.time() - day)):
+        db.execute(
+            "INSERT INTO quiet VALUES (?, ?, ?, 'past', 'x', 0)", (quiet_id, ended - 60, ended)
+        )
     later = client.post(
         "/api/v1/quiet", json={"start": _at(7200), "end": None, "reason": "pause"}, headers=run
     ).json()
     assert later["end"] is None
+    kept = {r["id"] for r in db.query("SELECT id FROM quiet")}
+    assert kept == {first["id"], later["id"], "q_recent"}  # ended over a week ago: dropped
+    db.execute("DELETE FROM quiet WHERE id = 'q_recent'")
     assert client.get("/api/v1/quiet?horizon_min=60", headers=view).json()["windows"] == [first]
     listed = client.get("/api/v1/quiet?horizon_min=180", headers=view).json()["windows"]
     assert listed == [first, later]

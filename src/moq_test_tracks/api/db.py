@@ -14,6 +14,8 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+QUIET_KEEP_S = 7 * 86400
+
 SCHEMA = """
 DROP TABLE IF EXISTS keys;
 CREATE TABLE IF NOT EXISTS revoked (
@@ -67,7 +69,9 @@ class Db:
         )
 
     def add_quiet(self, starts: float, ends: float | None, reason: str, owner: str) -> str:
+        """Records a window, and drops windows that ended over QUIET_KEEP_S ago."""
         quiet_id = "q_" + secrets.token_hex(6)
+        self.execute("DELETE FROM quiet WHERE ends < ?", (time.time() - QUIET_KEEP_S,))
         self.execute(
             "INSERT INTO quiet (id, starts, ends, reason, owner, created) VALUES (?, ?, ?, ?, ?, ?)",
             (quiet_id, starts, ends, reason, owner, time.time()),

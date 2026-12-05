@@ -212,7 +212,7 @@ runs check `GET /api/v1/quiet?horizon_min=N` and skip while `quiet` is true:
 earliest first. `POST /api/v1/quiet` records one; `start` and `end` are
 ISO 8601 times with a UTC offset, and `end` may be null for a window that
 lasts until it is removed. The end must be after the start and in the
-future. Windows are kept across restarts.
+future. Windows are kept across restarts and dropped a week after they end.
 
 ## Errors
 
