@@ -79,8 +79,8 @@ class Db:
         return quiet_id
 
     def quiet(self, since: float, until: float) -> list[sqlite3.Row]:
-        """Quiet windows that overlap [since, until], earliest first."""
+        """Quiet windows that overlap [since, until), earliest first."""
         return self.query(
-            "SELECT * FROM quiet WHERE starts <= ? AND (ends IS NULL OR ends > ?) ORDER BY starts",
+            "SELECT * FROM quiet WHERE starts < ? AND (ends IS NULL OR ends > ?) ORDER BY starts",
             (until, since),
         )
