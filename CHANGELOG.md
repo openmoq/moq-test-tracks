@@ -90,6 +90,7 @@ How to add an entry: see [CONTRIBUTING.md](/CONTRIBUTING.md#changelog).
 
 ## Fixed
 
+- A runner restart closes its publishers' relay sessions: on shutdown the runner stops every job and waits for the tools to exit, up to the longest stop grace plus 2 s, and compose gives the runner container 20 s to stop. It used to signal the tools and exit at once, so they were killed before closing, and a relay kept a dead publisher as its feed until the QUIC idle timeout.
 - A job's log file (`$MTT_JOB_DIR/log`) is written line by line, so it shows a running job's latest output. It was block-buffered, and a tool that logs little, such as moq2ts, could leave it empty for the whole run.
 - Cached loops carry the draft's timing on the mp4 path. Video uses the draft's timescale (30000 at 30 fps, not ffmpeg's 15360), audio is mapped at 48000 Hz instead of an explicit timestamp on every object, and audio no longer drifts from video by one frame each pass. A loop is now a whole number of video and audio groups within its target (56 s by default, 144 s for the 150 s Artemis II clips), so existing loops are rendered again on their next use.
 - The aiomoqt adapter's note for catalog `none` says that H.264 and H.265 carry their parameter sets in the payload, besides the VIDEO_CONFIG / AUDIO_CONFIG object property.

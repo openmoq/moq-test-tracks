@@ -59,6 +59,8 @@ services:
     <<: *hardening
     image: moq-test-tracks:local
     command: ["runner", "--host", "0.0.0.0", "--port", "8090", "--var", "/var/lib/mtt/var"]
+    # Time for the runner to stop its jobs and wait out the tools' stop grace.
+    stop_grace_period: 20s
     environment:
       MTT_RUNNER_TOKEN: ${MTT_RUNNER_TOKEN:?run deploy.sh to generate secrets}
       MTT_JOB_NICE: "10"
