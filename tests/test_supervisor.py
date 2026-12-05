@@ -64,7 +64,8 @@ FAKE_ADAPTER = textwrap.dedent(
         video = {{"objects": n, "kbps": 200, "dropped": 1, "forwarding": 1}}
         stats = {{"event": "stats", "t": t, "tracks": {{"video": video}}}}
         if len(req["endpoints"]) > 1:
-            stats["endpoints"] = {{e["url"]: {{"objects": n}} for e in req["endpoints"]}}
+            per = {{"objects": n, "bytes": 1316 * n, "dropped": 2, "queued_bytes": 1316}}
+            stats["endpoints"] = {{e["url"]: per for e in req["endpoints"]}}
         print("@mtt " + json.dumps(stats), flush=True)
         time.sleep(0.05)
         t, n = t + 0.05, n + 1

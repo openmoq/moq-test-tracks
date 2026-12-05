@@ -50,6 +50,14 @@ RESTART_STABLE_S = 60.0
 LIVE_UNIT = 1920 * 1080 * 30  # pixel rate of one 1080p30 encode
 LIVE_FLOOR = Fraction(1, 4)
 
+# Per-relay stats field -> metric, from the tool's last stats `endpoints`.
+ENDPOINT_METRICS = (
+    ("objects", "mtt_job_endpoint_objects_total", "counter", "Objects sent per relay."),
+    ("bytes", "mtt_job_endpoint_bytes_total", "counter", "Bytes sent per relay."),
+    ("dropped", "mtt_job_endpoint_dropped_total", "counter", "Objects dropped per relay."),
+    ("queued_bytes", "mtt_job_endpoint_queued_bytes", "gauge", "Bytes queued per relay."),
+)
+
 
 class EndpointIn(BaseModel):
     relay: str
@@ -440,7 +448,7 @@ class Registry:
 
     def metrics(self) -> str:
         """Prometheus text exposition: job counts against the caps, and per-job state, restarts,
-        bitrate, send rate, forwarding peers and drops."""
+        bitrate, send rate, forwarding peers and drops, and per-relay send counters."""
         out: list[str] = []
 
         def metric(name: str, kind: str, doc: str, samples: list[tuple[dict, float]]) -> None:
@@ -499,6 +507,21 @@ class Registry:
             forwarding,
         )
         metric("mtt_job_dropped_total", "counter", "Objects the tool dropped per track.", dropped)
+        per_relay: dict[str, list] = {key: [] for key, *_ in ENDPOINT_METRICS}
+        for e in active:
+            labels, sent = _job_labels(e), (e.last_stats or {}).get("endpoints")
+            if not isinstance(sent, dict):
+                continue
+            for relay, endpoint in zip(e.relays, e.job.request["endpoints"], strict=True):
+                stats = sent.get(endpoint["url"])
+                if not isinstance(stats, dict):
+                    continue
+                for key, samples in per_relay.items():
+                    value = stats.get(key)
+                    if isinstance(value, int | float) and not isinstance(value, bool):
+                        samples.append(({**labels, "endpoint": relay}, value))
+        for key, name, kind, doc in ENDPOINT_METRICS:
+            metric(name, kind, doc, per_relay[key])
         return "\n".join(out) + "\n"
 
     def _prune(self) -> None:
