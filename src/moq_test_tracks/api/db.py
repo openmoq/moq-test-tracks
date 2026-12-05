@@ -2,11 +2,12 @@
 # This source code is licensed under the Apache 2.0 license found in the
 # LICENSE file in the root directory of this source tree.
 
-# SQLite store for revoked token ids and the audit log. Tokens verify without
-# it; losing it loses revocations and history, not access.
+# SQLite store for revoked token ids, the audit log and quiet windows. Tokens
+# verify without it; losing it loses revocations and history, not access.
 
 from __future__ import annotations
 
+import secrets
 import sqlite3
 import threading
 import time
@@ -26,6 +27,14 @@ CREATE TABLE IF NOT EXISTS audit (
     ip TEXT,
     action TEXT NOT NULL,
     detail TEXT
+);
+CREATE TABLE IF NOT EXISTS quiet (
+    id TEXT PRIMARY KEY,
+    starts REAL NOT NULL,
+    ends REAL,
+    reason TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    created REAL NOT NULL
 );
 """
 
@@ -55,4 +64,19 @@ class Db:
         self.execute(
             "INSERT INTO audit (time, key_id, ip, action, detail) VALUES (?, ?, ?, ?, ?)",
             (time.time(), key_id, ip, action, detail),
+        )
+
+    def add_quiet(self, starts: float, ends: float | None, reason: str, owner: str) -> str:
+        quiet_id = "q_" + secrets.token_hex(6)
+        self.execute(
+            "INSERT INTO quiet (id, starts, ends, reason, owner, created) VALUES (?, ?, ?, ?, ?, ?)",
+            (quiet_id, starts, ends, reason, owner, time.time()),
+        )
+        return quiet_id
+
+    def quiet(self, since: float, until: float) -> list[sqlite3.Row]:
+        """Quiet windows that overlap [since, until], earliest first."""
+        return self.query(
+            "SELECT * FROM quiet WHERE starts <= ? AND (ends IS NULL OR ends > ?) ORDER BY starts",
+            (until, since),
         )

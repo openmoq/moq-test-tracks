@@ -55,6 +55,9 @@ The dashboard exchanges a token for a session cookie of at most 12 hours at
 | POST | `/api/v1/jobs/{id}/extend` | run | Extend a running job (owner or admin): `{"ttl_s": N}` |
 | DELETE | `/api/v1/jobs/{id}` | run | Stop the job (owner or admin); `?force=1` kills it |
 | POST | `/api/v1/admin/stop-all` | admin | Stop every job |
+| GET | `/api/v1/quiet?horizon_min=60` | view | Quiet windows overlapping the next N minutes (0-1440) |
+| POST | `/api/v1/quiet` | run | Record a quiet window: `{"start", "end", "reason"}` |
+| DELETE | `/api/v1/quiet/{id}` | run | Remove a quiet window (owner or admin) |
 
 ## Describing a job
 
@@ -193,6 +196,23 @@ at 2160p.
 
 A restart of the service itself still ends running jobs, and their records
 are lost.
+
+## Quiet windows
+
+A quiet window marks a time when the host should carry no load but its
+booking, such as a CPU A/B with the standing jobs paused. Scheduled test
+runs check `GET /api/v1/quiet?horizon_min=N` and skip while `quiet` is true:
+
+```json
+{"quiet": true, "windows": [{"id": "q_…", "start": "2026-12-05T08:30:00Z",
+  "end": "2026-12-05T11:35:00Z", "reason": "fan-out A/B"}]}
+```
+
+`windows` lists every window that overlaps the next N minutes (default 60),
+earliest first. `POST /api/v1/quiet` records one; `start` and `end` are
+ISO 8601 times with a UTC offset, and `end` may be null for a window that
+lasts until it is removed. The end must be after the start and in the
+future. Windows are kept across restarts.
 
 ## Errors
 

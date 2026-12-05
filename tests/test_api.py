@@ -11,6 +11,7 @@ import json
 import os
 import sqlite3
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import cbor2
@@ -601,6 +602,62 @@ def test_events_relay(client, keys, stub):
         assert r.headers["content-type"].startswith("text/event-stream")
         assert "event: state" in "".join(r.iter_text())
     assert client.get("/api/v1/jobs/j_none/events", headers=bearer(keys["view"])).status_code == 404
+
+
+def _at(offset_s):
+    return datetime.fromtimestamp(time.time() + offset_s, UTC).isoformat()
+
+
+def test_quiet_windows(client, keys, tmp_path):
+    view, run = bearer(keys["view"]), bearer(keys["run"])
+    assert client.get("/api/v1/quiet").status_code == 401
+    assert client.get("/api/v1/quiet", headers=view).json() == {"quiet": False, "windows": []}
+    now = {"start": _at(-60), "end": _at(3600), "reason": "fan-out A/B"}
+    assert client.post("/api/v1/quiet", json=now, headers=view).status_code == 403
+    r = client.post("/api/v1/quiet", json=now, headers=run)
+    assert r.status_code == 201
+    first = r.json()
+    assert first["id"].startswith("q_") and first["reason"] == "fan-out A/B"
+    assert first["start"].endswith("Z") and first["end"].endswith("Z")
+    assert client.get("/api/v1/quiet", headers=view).json() == {"quiet": True, "windows": [first]}
+
+    later = client.post(
+        "/api/v1/quiet", json={"start": _at(7200), "end": None, "reason": "pause"}, headers=run
+    ).json()
+    assert later["end"] is None
+    assert client.get("/api/v1/quiet?horizon_min=60", headers=view).json()["windows"] == [first]
+    listed = client.get("/api/v1/quiet?horizon_min=180", headers=view).json()["windows"]
+    assert listed == [first, later]
+
+    for bad in (
+        {**now, "start": "2026-12-05T08:30:00"},
+        {**now, "start": "soon"},
+        {**now, "start": None},
+        {**now, "end": now["start"]},
+        {**now, "start": _at(-7200), "end": _at(-3600)},
+        {**now, "reason": ""},
+        {**now, "reason": "x" * 201},
+        {k: v for k, v in now.items() if k != "reason"},
+        [now],
+    ):
+        assert client.post("/api/v1/quiet", json=bad, headers=run).status_code == 422, bad
+    raw = {**run, "content-type": "application/json"}
+    assert client.post("/api/v1/quiet", content=b"{not json", headers=raw).status_code == 422
+    for horizon in (-1, 1441):
+        r = client.get(f"/api/v1/quiet?horizon_min={horizon}", headers=view)
+        assert r.status_code == 422
+
+    assert Db(tmp_path / "api.sqlite").quiet(time.time(), time.time())[0]["id"] == first["id"]
+    other = bearer(mint("other"))
+    assert client.delete(f"/api/v1/quiet/{first['id']}", headers=other).status_code == 403
+    assert client.delete(f"/api/v1/quiet/{first['id']}", headers=run).status_code == 200
+    assert client.delete(f"/api/v1/quiet/{later['id']}", headers=bearer(keys["admin"])).json() == {
+        "removed": later["id"]
+    }
+    assert client.delete(f"/api/v1/quiet/{first['id']}", headers=run).status_code == 404
+    assert client.get("/api/v1/quiet?horizon_min=1440", headers=view).json()["quiet"] is False
+    actions = [r["action"] for r in client.app.state.db.query("SELECT action FROM audit")]
+    assert actions.count("quiet_added") == 2 and actions.count("quiet_removed") == 2
 
 
 def test_runner_down(tmp_path):

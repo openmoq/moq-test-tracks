@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -26,6 +28,7 @@ from .db import Db
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "mtt_session"
+QUIET_HORIZON_MAX_MIN = 1440
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -54,6 +57,26 @@ def _errors(e: Exception) -> list[str]:
     if isinstance(e, NamespaceError):
         return [str(err) for err in e.errors]
     return [str(e)]
+
+
+def _instant(value: object) -> float:
+    """An ISO 8601 time with a UTC offset, as epoch seconds."""
+    try:
+        t = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        t = None
+    if t is None or t.tzinfo is None:
+        raise ValueError(f"expected an ISO 8601 time with a UTC offset, not {value!r}")
+    return t.timestamp()
+
+
+def _iso(t: float) -> str:
+    return datetime.fromtimestamp(t, UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _quiet_out(row) -> dict:
+    end = None if row["ends"] is None else _iso(row["ends"])
+    return {"id": row["id"], "start": _iso(row["starts"]), "end": end, "reason": row["reason"]}
 
 
 def create_app(
@@ -432,6 +455,53 @@ def create_app(
         result = await call_runner("POST", "/stop-all")
         db.audit("stop_all", p.token_id, client_ip(request), str(result.get("stopped")))
         return result
+
+    @app.get("/api/v1/quiet")
+    async def quiet(horizon_min: int = 60, p: Principal = as_view) -> dict:
+        if not 0 <= horizon_min <= QUIET_HORIZON_MAX_MIN:
+            raise HTTPException(
+                422, {"errors": [f"horizon_min is outside 0-{QUIET_HORIZON_MAX_MIN}"]}
+            )
+        now = time.time()
+        windows = [_quiet_out(r) for r in db.quiet(now, now + horizon_min * 60)]
+        return {"quiet": bool(windows), "windows": windows}
+
+    @app.post("/api/v1/quiet", status_code=201)
+    async def add_quiet(request: Request, p: Principal = as_run) -> dict:
+        try:
+            data = await request.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise HTTPException(
+                422, {"errors": ["expected a JSON body with start, end and reason"]}
+            )
+        try:
+            starts = _instant(data.get("start"))
+            ends = None if data.get("end") is None else _instant(data["end"])
+        except ValueError as e:
+            raise HTTPException(422, {"errors": [str(e)]}) from None
+        reason = data.get("reason")
+        if not isinstance(reason, str) or not 0 < len(reason.strip()) <= 200:
+            raise HTTPException(422, {"errors": ["reason must be 1-200 characters"]})
+        if ends is not None and (ends <= starts or ends <= time.time()):
+            raise HTTPException(422, {"errors": ["end must be after start and in the future"]})
+        quiet_id = db.add_quiet(starts, ends, reason.strip(), p.token_id)
+        db.audit("quiet_added", p.token_id, client_ip(request), quiet_id)
+        return _quiet_out(db.query("SELECT * FROM quiet WHERE id = ?", (quiet_id,))[0])
+
+    @app.delete("/api/v1/quiet/{quiet_id}")
+    async def remove_quiet(quiet_id: str, request: Request, p: Principal = as_run) -> dict:
+        rows = db.query("SELECT * FROM quiet WHERE id = ?", (quiet_id,))
+        if not rows:
+            raise HTTPException(404, {"errors": [f"no quiet window {quiet_id}"]})
+        if rows[0]["owner"] != p.token_id and not p.can("admin"):
+            raise HTTPException(
+                403, {"errors": ["only the window's owner or an admin can remove it"]}
+            )
+        db.execute("DELETE FROM quiet WHERE id = ?", (quiet_id,))
+        db.audit("quiet_removed", p.token_id, client_ip(request), quiet_id)
+        return {"removed": quiet_id}
 
     @app.get("/api/v1/jobs/{job_id}/events")
     async def events(job_id: str, since: int = 0, p: Principal = as_view) -> StreamingResponse:
