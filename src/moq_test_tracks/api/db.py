@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 import sqlite3
 import threading
@@ -15,6 +16,9 @@ from contextlib import closing
 from pathlib import Path
 
 QUIET_KEEP_S = 7 * 86400
+QUIET_KINDS = ("shared", "quiet_host")
+# Added to an existing quiet table at startup.
+QUIET_ADDED = {"kind": "TEXT NOT NULL DEFAULT 'shared'", "allow": "TEXT NOT NULL DEFAULT '[]'"}
 
 SCHEMA = """
 DROP TABLE IF EXISTS keys;
@@ -36,7 +40,9 @@ CREATE TABLE IF NOT EXISTS quiet (
     ends REAL,
     reason TEXT NOT NULL,
     owner TEXT NOT NULL,
-    created REAL NOT NULL
+    created REAL NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'shared',
+    allow TEXT NOT NULL DEFAULT '[]'
 );
 """
 
@@ -48,6 +54,10 @@ class Db:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock, closing(self._connect()) as c, c:
             c.executescript(SCHEMA)
+            have = {row["name"] for row in c.execute("PRAGMA table_info(quiet)")}
+            for name, definition in QUIET_ADDED.items():
+                if name not in have:
+                    c.execute(f"ALTER TABLE quiet ADD COLUMN {name} {definition}")
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=5)
@@ -68,13 +78,22 @@ class Db:
             (time.time(), key_id, ip, action, detail),
         )
 
-    def add_quiet(self, starts: float, ends: float | None, reason: str, owner: str) -> str:
+    def add_quiet(
+        self,
+        starts: float,
+        ends: float | None,
+        reason: str,
+        owner: str,
+        kind: str = "shared",
+        allow: tuple[str, ...] = (),
+    ) -> str:
         """Records a window, and drops windows that ended over QUIET_KEEP_S ago."""
         quiet_id = "q_" + secrets.token_hex(6)
         self.execute("DELETE FROM quiet WHERE ends < ?", (time.time() - QUIET_KEEP_S,))
         self.execute(
-            "INSERT INTO quiet (id, starts, ends, reason, owner, created) VALUES (?, ?, ?, ?, ?, ?)",
-            (quiet_id, starts, ends, reason, owner, time.time()),
+            "INSERT INTO quiet (id, starts, ends, reason, owner, created, kind, allow)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (quiet_id, starts, ends, reason, owner, time.time(), kind, json.dumps(list(allow))),
         )
         return quiet_id
 
@@ -83,4 +102,12 @@ class Db:
         return self.query(
             "SELECT * FROM quiet WHERE starts < ? AND (ends IS NULL OR ends > ?) ORDER BY starts",
             (until, since),
+        )
+
+    def quiet_host_at(self, t: float) -> list[sqlite3.Row]:
+        """Quiet-host windows active at t, earliest first."""
+        return self.query(
+            "SELECT * FROM quiet WHERE kind = 'quiet_host' AND starts <= ?"
+            " AND (ends IS NULL OR ends > ?) ORDER BY starts",
+            (t, t),
         )

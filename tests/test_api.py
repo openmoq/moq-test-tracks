@@ -54,6 +54,8 @@ class StubRunner:
         if path == "/jobs" and method == "POST":
             body = json.loads(request.content)
             self.posted.append(body)
+            if body.get("quiet"):
+                return httpx.Response(423, json={"detail": {"errors": [body["quiet"]]}})
             job_id = f"j_{len(self.jobs)}"
             self.jobs[job_id] = {"id": job_id, "state": "running", "joined": False, **body}
             return httpx.Response(201, json=self.jobs[job_id])
@@ -624,7 +626,9 @@ def test_quiet_windows(client, keys, tmp_path):
     db, day = client.app.state.db, 86400
     for quiet_id, ended in (("q_old", time.time() - 8 * day), ("q_recent", time.time() - day)):
         db.execute(
-            "INSERT INTO quiet VALUES (?, ?, ?, 'past', 'x', 0)", (quiet_id, ended - 60, ended)
+            "INSERT INTO quiet (id, starts, ends, reason, owner, created)"
+            " VALUES (?, ?, ?, 'past', 'x', 0)",
+            (quiet_id, ended - 60, ended),
         )
     later = client.post(
         "/api/v1/quiet", json={"start": _at(7200), "end": None, "reason": "pause"}, headers=run
@@ -666,6 +670,55 @@ def test_quiet_windows(client, keys, tmp_path):
     assert client.get("/api/v1/quiet?horizon_min=1440", headers=view).json()["quiet"] is False
     actions = [r["action"] for r in client.app.state.db.query("SELECT action FROM audit")]
     assert actions.count("quiet_added") == 2 and actions.count("quiet_removed") == 2
+
+
+def test_quiet_host_refuses_new_jobs(client, keys, stub):
+    run, admin = bearer(keys["run"]), bearer(keys["admin"])
+    job = {"preset": "360p"}
+    shared = {"start": _at(-60), "end": _at(600), "reason": "lab beside the standing jobs"}
+    assert client.post("/api/v1/quiet", json=shared, headers=run).json()["kind"] == "shared"
+    assert client.post("/api/v1/jobs", json=job, headers=run).status_code == 201
+    later = {"start": _at(3600), "end": _at(7200), "reason": "later A/B", "kind": "quiet_host"}
+    assert client.post("/api/v1/quiet", json=later, headers=run).status_code == 201
+    assert client.post("/api/v1/jobs", json=job, headers=run).status_code == 201
+    assert "quiet" not in stub.posted[-1]
+
+    host = {**shared, "reason": "fan-out A/B", "kind": "quiet_host", "allow": ["tester"]}
+    window = client.post("/api/v1/quiet", json=host, headers=run).json()
+    assert (window["kind"], window["allow"]) == ("quiet_host", ["tester"])
+    r = client.post("/api/v1/jobs", json=job, headers=run)
+    assert r.status_code == 423
+    assert 590 <= int(r.headers["retry-after"]) <= 600
+    detail = r.json()["detail"]
+    assert window["id"] in detail["errors"][0] and "fan-out A/B" in detail["errors"][0]
+    assert detail["window"] == window
+    assert window["id"] in stub.posted[-1]["quiet"]
+    for exempt in (admin, bearer(mint("tester"))):
+        assert client.post("/api/v1/jobs", json=job, headers=exempt).status_code == 201
+        assert "quiet" not in stub.posted[-1]
+    refused = client.app.state.db.query("SELECT * FROM audit WHERE action = 'job_refused_quiet'")
+    assert [row["detail"] for row in refused] == [window["id"]]
+
+    for bad in (
+        {**host, "kind": "exclusive"},
+        {**host, "allow": "tester"},
+        {**host, "allow": [""]},
+        {**host, "allow": ["x" * 65]},
+        {**host, "allow": [f"t{i}" for i in range(17)]},
+    ):
+        assert client.post("/api/v1/quiet", json=bad, headers=run).status_code == 422, bad
+
+
+def test_quiet_table_upgrade(tmp_path):
+    path = tmp_path / "old.sqlite"
+    with sqlite3.connect(path) as c:
+        c.execute(
+            "CREATE TABLE quiet (id TEXT PRIMARY KEY, starts REAL NOT NULL, ends REAL,"
+            " reason TEXT NOT NULL, owner TEXT NOT NULL, created REAL NOT NULL)"
+        )
+        c.execute("INSERT INTO quiet VALUES ('q_old', 1, 2, 'pause', 'x', 0)")
+    row = Db(path).query("SELECT * FROM quiet")[0]
+    assert (row["id"], row["kind"], row["allow"]) == ("q_old", "shared", "[]")
 
 
 def test_runner_down(tmp_path):

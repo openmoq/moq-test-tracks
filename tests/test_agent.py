@@ -242,6 +242,18 @@ def test_same_namespace_joins(client):
     client.post("/stop-all", headers=AUTH)
 
 
+def test_quiet_refuses_new_jobs_but_not_joins(client):
+    quiet = "quiet window q_1 (fan-out A/B) until 2026-12-06T21:05:00Z"
+    r = client.post("/jobs", json=_job(quiet=quiet), headers=AUTH)
+    assert r.status_code == 423 and r.json()["detail"]["errors"] == [quiet]
+    assert client.get("/jobs?active=true", headers=AUTH).json() == []
+    first = client.post("/jobs", json=_job(), headers=AUTH).json()
+    joined = client.post("/jobs", json=_job(quiet=quiet), headers=AUTH)
+    assert joined.status_code == 201 and joined.json()["joined"] is True
+    assert joined.json()["id"] == first["id"]
+    client.post("/stop-all", headers=AUTH)
+
+
 def test_job_cap(client):
     assert client.post("/jobs", json=_job("clock"), headers=AUTH).status_code == 201
     assert client.post("/jobs", json=_job("noise"), headers=AUTH).status_code == 201

@@ -78,6 +78,7 @@ class JobIn(BaseModel):
     owner: str | None = None  # token id
     owner_name: str | None = None
     unrestricted: bool = False  # exempt from per-token limits; set by the api service
+    quiet: str | None = None  # refusal for new jobs in a quiet-host window; set by the api service
 
 
 class ExtendIn(BaseModel):
@@ -326,6 +327,8 @@ class Registry:
         existing = self._find(relays, namespace)
         if existing is not None:
             return existing, False
+        if body.quiet is not None:
+            raise Rejected(423, [body.quiet])
         active = self.active()
         if len(active) >= cfg.policy.max_jobs:
             raise Rejected(429, [f"the runner is at its limit of {cfg.policy.max_jobs} jobs"])
