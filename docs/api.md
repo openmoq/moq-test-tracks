@@ -56,7 +56,7 @@ The dashboard exchanges a token for a session cookie of at most 12 hours at
 | DELETE | `/api/v1/jobs/{id}` | run | Stop the job (owner or admin); `?force=1` kills it |
 | POST | `/api/v1/admin/stop-all` | admin | Stop every job |
 | GET | `/api/v1/quiet?horizon_min=60` | view | Quiet windows overlapping the next N minutes (0-1440) |
-| POST | `/api/v1/quiet` | run | Record a quiet window: `{"start", "end", "reason"}` |
+| POST | `/api/v1/quiet` | run | Record a quiet window: `{"start", "end", "reason", "kind"?, "allow"?}` |
 | DELETE | `/api/v1/quiet/{id}` | run | Remove a quiet window (owner or admin) |
 
 ## Describing a job
@@ -205,7 +205,8 @@ runs check `GET /api/v1/quiet?horizon_min=N` and skip while `quiet` is true:
 
 ```json
 {"quiet": true, "windows": [{"id": "q_…", "start": "2026-12-05T08:30:00Z",
-  "end": "2026-12-05T11:35:00Z", "reason": "fan-out A/B"}]}
+  "end": "2026-12-05T11:35:00Z", "reason": "fan-out A/B", "kind": "quiet_host",
+  "allow": []}]}
 ```
 
 `windows` lists every window that overlaps the next N minutes (default 60),
@@ -213,6 +214,14 @@ earliest first. `POST /api/v1/quiet` records one; `start` and `end` are
 ISO 8601 times with a UTC offset, and `end` may be null for a window that
 lasts until it is removed. The end must be after the start and in the
 future. Windows are kept across restarts and dropped a week after they end.
+
+`kind` is `shared` (the default) or `quiet_host`. A shared window only asks
+scheduled runs to skip; jobs still start in it. While a quiet-host window
+is active, `POST /api/v1/jobs` refuses to start a new job with 423 and a
+`Retry-After` of the seconds left, and its body adds the `window`. Joining
+a running job, extending one and stopping one are still allowed, and so
+are admin tokens and tokens whose holder name is in the window's `allow`
+list (at most 16 names). Removing the window lifts the refusal at once.
 
 ## Errors
 
@@ -225,6 +234,7 @@ tuple field.
 | 403 | the role is too low, a relay the token does not grant, a stop by someone other than the owner, or a cross-origin cookie request |
 | 409 | another job publishes the namespace to some of the requested relays, or the job to extend is stopping or has ended |
 | 422 | invalid parameters or namespace, a relay or draft not allowed, the tool cannot produce it, or the job alone exceeds the live encode cap |
+| 423 | a quiet-host window is active; retry after `Retry-After` seconds |
 | 429 | a cap is reached (jobs, live encodes, per-token jobs); retry later |
 | 503 | the runner is unreachable |
 

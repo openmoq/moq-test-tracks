@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from dataclasses import dataclass
@@ -24,11 +25,12 @@ from ..spec.fields import NamespaceError, TrackSpec
 from ..spec.namespace import decode, encode, from_text, render, to_slash
 from . import auth, presets
 from .auth import LoginLimiter, Principal, Sessions, Signer
-from .db import Db
+from .db import QUIET_KINDS, Db
 
 STATIC = Path(__file__).parent / "static"
 COOKIE = "mtt_session"
 QUIET_HORIZON_MAX_MIN = 1440
+QUIET_ALLOW_MAX = 16
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -76,7 +78,29 @@ def _iso(t: float) -> str:
 
 def _quiet_out(row) -> dict:
     end = None if row["ends"] is None else _iso(row["ends"])
-    return {"id": row["id"], "start": _iso(row["starts"]), "end": end, "reason": row["reason"]}
+    return {
+        "id": row["id"],
+        "start": _iso(row["starts"]),
+        "end": end,
+        "reason": row["reason"],
+        "kind": row["kind"],
+        "allow": json.loads(row["allow"]),
+    }
+
+
+def _quiet_allow(value: object) -> tuple[str, ...]:
+    """Token holder names exempt from a quiet-host window."""
+    if value is None:
+        return ()
+    if (
+        not isinstance(value, list)
+        or len(value) > QUIET_ALLOW_MAX
+        or not all(isinstance(n, str) and 0 < len(n) <= 64 for n in value)
+    ):
+        raise ValueError(
+            f"allow must be a list of at most {QUIET_ALLOW_MAX} names of 1-64 characters"
+        )
+    return tuple(value)
 
 
 def create_app(
@@ -398,6 +422,15 @@ def create_app(
         body = {**await job_body(request, p), "unrestricted": p.exempt}
         return await call_runner("POST", "/check", json=body)
 
+    def quiet_block(p: Principal, now: float):
+        """The active quiet-host window that refuses this caller's new jobs, if any."""
+        if p.can("admin"):
+            return None
+        for row in db.quiet_host_at(now):
+            if p.name not in json.loads(row["allow"]):
+                return row
+        return None
+
     @app.post("/api/v1/jobs", status_code=201)
     async def start(request: Request, p: Principal = as_run) -> dict:
         body = {
@@ -406,7 +439,21 @@ def create_app(
             "owner_name": p.name,
             "unrestricted": p.exempt,
         }
-        job = await call_runner("POST", "/jobs", json=body)
+        now = time.time()
+        block = quiet_block(p, now)
+        if block is not None:
+            until = "open-ended" if block["ends"] is None else f"until {_iso(block['ends'])}"
+            body["quiet"] = f"quiet window {block['id']} ({block['reason']}) {until}"
+        try:
+            job = await call_runner("POST", "/jobs", json=body)
+        except HTTPException as e:
+            if e.status_code != 423 or block is None:
+                raise
+            db.audit("job_refused_quiet", p.token_id, client_ip(request), block["id"])
+            headers = None
+            if block["ends"] is not None:
+                headers = {"Retry-After": str(max(1, math.ceil(block["ends"] - now)))}
+            raise HTTPException(423, {**e.detail, "window": _quiet_out(block)}, headers) from None
         action = "job_joined" if job.get("joined") else "job_started"
         db.audit(action, p.token_id, client_ip(request), f"{job['id']} {job['namespace']}")
         return job
@@ -486,7 +533,14 @@ def create_app(
             raise HTTPException(422, {"errors": ["reason must be 1-200 characters"]})
         if ends is not None and (ends <= starts or ends <= time.time()):
             raise HTTPException(422, {"errors": ["end must be after start and in the future"]})
-        quiet_id = db.add_quiet(starts, ends, reason.strip(), p.token_id)
+        kind = data.get("kind", "shared")
+        if kind not in QUIET_KINDS:
+            raise HTTPException(422, {"errors": [f"kind must be one of {', '.join(QUIET_KINDS)}"]})
+        try:
+            allow = _quiet_allow(data.get("allow"))
+        except ValueError as e:
+            raise HTTPException(422, {"errors": [str(e)]}) from None
+        quiet_id = db.add_quiet(starts, ends, reason.strip(), p.token_id, kind, allow)
         db.audit("quiet_added", p.token_id, client_ip(request), quiet_id)
         return _quiet_out(db.query("SELECT * FROM quiet WHERE id = ?", (quiet_id,))[0])
 
