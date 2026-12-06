@@ -23,3 +23,10 @@ relays:
       webtransport: https://us-ord-3.moqx.akaleapi.net:443/moq-relay
     drafts: [16, 18]
     default_draft: 18
+  omoqx-relay-1:
+    name: moqx on OCI us-phoenix-1
+    endpoints:
+      moqt: moqt://omoqx-relay-1.ove.us-phoenix-1.oci.oraclecloud.com:4433
+      webtransport: https://omoqx-relay-1.ove.us-phoenix-1.oci.oraclecloud.com:4433/moq-relay
+    drafts: [16, 18]
+    default_draft: 18
