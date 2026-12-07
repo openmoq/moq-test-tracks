@@ -68,6 +68,7 @@ DEFAULTS = {
     "fps": "30",
     "ac": "aac",
     "ch": "2",
+    "adel": "10",  # not the draft's omitted 1: one-frame groups cost relays a stream per frame
 }
 
 
@@ -77,7 +78,7 @@ class PresetError(ValueError):
 
 def resolve(params: dict[str, str], preset: str | None = None) -> TrackSpec:
     """Preset, then explicit params, then fallbacks, to a validated TrackSpec. Optional
-    fields not given take the value they have when omitted."""
+    fields not given take the value they have when omitted, except audio delivery (DEFAULTS)."""
     removed = [f"{p}: {REMOVED[p]}" for p in sorted(set(params) & set(REMOVED))]
     if removed:
         raise PresetError(f"removed parameters ({'; '.join(removed)})")

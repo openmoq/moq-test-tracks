@@ -13,6 +13,7 @@ How to add an entry: see [CONTRIBUTING.md](/CONTRIBUTING.md#changelog).
 
 - CI tiers: every pull request runs ruff and the unit tests; `ci main` (push to main, nightly, and pull requests that change the image or the tier) adds thorough property tests with coverage, a build of the service image with its pins checked, and end-to-end tests that publish real jobs through a local aiomoqt-relay inside the image (`tests/e2e`, `MTT_E2E=1`). Each run writes a results summary to its Actions page.
 - Relay `us-ord-3`: moqx at `us-ord-3.moqx.akaleapi.net`, port 443, raw QUIC and WebTransport (`/moq-relay`), drafts 16 and 18.
+- Jobs and namespaces built from parameters or presets default to 10 audio frames per group (`adel=10`), not the draft's omitted 1; `adel=1` keeps one frame per group. A namespace passed in keeps its own audio delivery.
 - Quiet-host windows: a quiet window has a `kind`, `shared` (the default, advisory as before) or `quiet_host`. While a quiet-host window is active, `POST /api/v1/jobs` refuses new jobs with 423 and `Retry-After`; joins, extends, stops, admin tokens and holders named in the window's `allow` list still pass. Refusals are audited.
 - Relay `omoqx-relay-1`: moqx on OCI us-phoenix-1 at `omoqx-relay-1.ove.us-phoenix-1.oci.oraclecloud.com`, port 4433, raw QUIC and WebTransport (`/moq-relay`), drafts 16 and 18.
 - The aiomoqt adapter accepts catalog `none` (`--no-catalog`), init data `track` and `object` (`--init-data`), and datagram audio over WebTransport.
