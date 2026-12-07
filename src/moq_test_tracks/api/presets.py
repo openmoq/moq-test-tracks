@@ -78,7 +78,8 @@ class PresetError(ValueError):
 
 def resolve(params: dict[str, str], preset: str | None = None) -> TrackSpec:
     """Preset, then explicit params, then fallbacks, to a validated TrackSpec. Optional
-    fields not given take the value they have when omitted, except audio delivery (DEFAULTS)."""
+    fields left out take the draft's omitted value, except audio delivery, which defaults
+    to 10 and so appears in the name."""
     removed = [f"{p}: {REMOVED[p]}" for p in sorted(set(params) & set(REMOVED))]
     if removed:
         raise PresetError(f"removed parameters ({'; '.join(removed)})")
