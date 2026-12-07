@@ -86,15 +86,18 @@ same Group and Object IDs:
 **Track parameters.** Each one sets a tuple field of the draft. Required
 fields (1 to 7) you leave out take the preset's or the service's fallback
 values, and optional ones (8 to 15) take the value the draft gives them when
-omitted. The response always carries the namespace in its shortest form, the
-one the service publishes; a namespace you pass in is rewritten to it.
+omitted, except audio delivery: the service uses 10 frames per group, which
+costs relays a tenth of the streams that one frame per group does. The
+response always carries the namespace in its shortest form, the one the
+service publishes; a namespace you pass in is rewritten to it, and keeps its
+own audio delivery (1 when it omits the field).
 
 | Param | Field | Param | Field |
 |-------|-------|-------|-------|
 | `content` | 1 content: `clock`, `bars`, `noise`, or a clip id | `cat` | 8 catalog: `msf` or `none` (`msf`) |
 | `pkg` | 2 packaging | `init` | 9 init data (`catalog`) |
 | `vc` | 3 video codec | `gop` | 10 group ms (2000, or 2002 at 29_97; `msfts` 1000, or 1001) |
-| `h` | 4 height | `adel` | 11 audio delivery: `1`–`100` frames per group, or `dgram` (1) |
+| `h` | 4 height | `adel` | 11 audio delivery: `1`–`100` frames per group, or `dgram` (10) |
 | `fps` | 5 frame rate | `dur` | 12 duration s (0) |
 | `ac` | 6 audio codec | `vt` | 13 video tracks: `1`, `alt2`–`alt7`, `view2`–`view16` (1) |
 | `ch` | 7 channels | `mux` | 14 `msfts` TS rate: `8000`, `20000` or `40000` kbps (8000 at 720, 20000 at 1080) |

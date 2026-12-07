@@ -137,10 +137,14 @@ def test_preset_fallbacks():
     audio = presets.resolve({}, "audio")
     assert not audio.has_video and audio.video_height is None
     assert presets.resolve({"adel": "dgram"}).audio_datagram
+    assert presets.resolve({}).audio_frames_per_group == 10
+    assert presets.resolve({"adel": "1"}).audio_frames_per_group == 1
+    assert presets.resolve({}, "audio").audio_frames_per_group == 10
     assert presets.resolve({"vt": "alt3", "h": "1080"}).ladder() == (1080, 720, 540)
     ts = {"pkg": "msfts", "vc": "h265", "ac": "s302m_aac_ac3", "h": "1080", "fps": "59_94"}
     spec = presets.resolve({**ts, "gop": "2002", "pkts": "348", "ch": "2"})
     assert (spec.audio_channels, spec.mux_kbps, spec.segment_bytes) == (None, 20000, 65424)
+    assert spec.audio_delivery is None  # field 11 does not apply to msfts
     with pytest.raises(presets.PresetError, match="vbr: video bitrate follows"):
         presets.resolve({"h": "360", "vbr": "900"})
     cmaf = presets.resolve({}, "cmaf")
@@ -331,9 +335,11 @@ def test_limiter():
 
 def test_public_endpoints(client):
     assert client.get("/healthz").json() == {"ok": True, "runner": True}
-    r = client.get("/api/v1/namespace", params={"preset": "360p"})
+    preset = client.get("/api/v1/namespace", params={"preset": "360p"}).json()["namespace"]
+    assert preset == "openmoq/aiomoqt/mtt_00/clock/loc/h264/360/30/aac/2/msf/catalog/2000/10"
+    r = client.get("/api/v1/namespace", params={"preset": "360p", "adel": "1"})
     assert r.status_code == 200
-    assert r.json()["namespace"].startswith("openmoq/aiomoqt/mtt_00/clock/loc/h264/360/")
+    assert r.json()["namespace"] == "openmoq/aiomoqt/mtt_00/clock/loc/h264/360/30/aac/2"
     assert client.get("/api/v1/namespace", params={"vbr": "900"}).status_code == 422
     assert client.get("/api/v1/namespace", params={"h": "700"}).status_code == 422
     decoded = client.get("/api/v1/namespace/decode", params={"ns": r.json()["namespace"]})
@@ -486,7 +492,7 @@ def test_clip_namespaces(client, keys):
     r = client.get("/api/v1/namespace", params={"content": "nasa_tv", "h": "720"}, headers=run)
     assert r.status_code == 200
     ns = r.json()["namespace"]
-    assert ns == "openmoq/aiomoqt/mtt_00/nasa_tv/loc/h264/720/30/aac/2"
+    assert ns == "openmoq/aiomoqt/mtt_00/nasa_tv/loc/h264/720/30/aac/2/msf/catalog/2000/10"
     decoded = client.get("/api/v1/namespace/decode", params={"ns": ns}).json()["fields"]
     assert (decoded["content"], decoded["clip"]) == ("clip", "nasa_tv")
     assert client.post("/api/v1/jobs", json={"namespace": ns}, headers=run).status_code == 201
