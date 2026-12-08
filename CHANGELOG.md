@@ -15,6 +15,7 @@ How to add an entry: see [CONTRIBUTING.md](/CONTRIBUTING.md#changelog).
 - Relay `us-ord-3`: moqx at `us-ord-3.moqx.akaleapi.net`, port 443, raw QUIC and WebTransport (`/moq-relay`), drafts 16 and 18.
 - Jobs and namespaces built from parameters or presets default to 10 audio frames per group (`adel=10`), not the draft's omitted 1; `adel=1` keeps one frame per group. A namespace passed in keeps its own audio delivery.
 - Quiet-host windows: a quiet window has a `kind`, `shared` (the default, advisory as before) or `quiet_host`. While a quiet-host window is active, `POST /api/v1/jobs` refuses new jobs with 423 and `Retry-After`; joins, extends, stops, admin tokens and holders named in the window's `allow` list still pass. Refusals are audited.
+- Relay `omoqx-relay-2`: moqx on OCI us-ashburn-1 at `omoqx-iad-01.ove.us-ashburn-1.oci.oraclecloud.com`, port 4433, raw QUIC and WebTransport (`/moq-relay`), drafts 16 and 18.
 - Relay `omoqx-relay-1`: moqx on OCI us-phoenix-1 at `omoqx-relay-1.ove.us-phoenix-1.oci.oraclecloud.com`, port 4433, raw QUIC and WebTransport (`/moq-relay`), drafts 16 and 18.
 - The aiomoqt adapter accepts catalog `none` (`--no-catalog`), init data `track` and `object` (`--init-data`), and datagram audio over WebTransport.
 - Namespace codec for `moq_test_tracks_00` and `moq-test-00`, with the MoQT name representation, and the `mtt ns encode|decode|render` command.
@@ -45,6 +46,7 @@ How to add an entry: see [CONTRIBUTING.md](/CONTRIBUTING.md#changelog).
 
 ## Changed
 
+- `msfts.max_total_kbps` is 120000, up from 80000: room for six 20 Mb/s relay copies of MSFTS tracks.
 - **Breaking:** aiomoqt 0.15.0rc5 on aiopquic 0.8.0rc4. The aiomoqt tool's catalogs are MSF draft-02 (`"version": "draft-02"`, was `draft-01`), and its LOCMAF tracks are version 0.4, signaled in `packagingMetadata` (was 0.3, in `locmafVersion`). Subscribers must support both; aiomoqt does from 0.15.0rc4, warp-player from 0.18.0. Catalog Group IDs start from the wall clock, a job that ends publishes a last catalog with `isComplete` and no tracks, and MSFTS tracks start at the first TS packet. The moq2ts tool's catalogs stay `draft-01`. `docs/local.md` installs the same aiomoqt.
 - The moq2ts tool runs moq2ts-cli 1.4.0-rc5. Each live Group starts at its random access point, so a Group's last Object is short, as with the aiomoqt tool (moq2ts#83). The session also stays open briefly after a source ends (moq2ts#85).
 - aiomoqt 0.15.0rc3 on aiopquic 0.8.0rc3, from PyPI, in place of the git pin; the build stage no longer installs git. `docs/local.md` installs the same aiomoqt.

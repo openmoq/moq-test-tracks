@@ -120,7 +120,7 @@ component in the PMT, and 348 TS packets per Object. Its video is encoded
 once into a cached loop; only the audio is encoded live. These jobs need an
 `unrestricted` or admin token, run at most 24 h (`msfts.max_ttl_s`; a job
 without `ttl_s` gets the smaller of that and the default), and all active
-ones together stay within `msfts.max_total_kbps` (80000) of TS rate; past it
+ones together stay within `msfts.max_total_kbps` (120000) of TS rate; past it
 a job is refused with 429.
 
 Bitrates are not parameters: the draft derives the video bitrate from height

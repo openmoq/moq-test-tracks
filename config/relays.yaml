@@ -30,3 +30,10 @@ relays:
       webtransport: https://omoqx-relay-1.ove.us-phoenix-1.oci.oraclecloud.com:4433/moq-relay
     drafts: [16, 18]
     default_draft: 18
+  omoqx-relay-2:
+    name: moqx on OCI us-ashburn-1
+    endpoints:  # the certificate covers omoqx-iad-01, not omoqx-relay-2
+      moqt: moqt://omoqx-iad-01.ove.us-ashburn-1.oci.oraclecloud.com:4433
+      webtransport: https://omoqx-iad-01.ove.us-ashburn-1.oci.oraclecloud.com:4433/moq-relay
+    drafts: [16, 18]
+    default_draft: 18
