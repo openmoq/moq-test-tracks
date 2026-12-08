@@ -5,8 +5,8 @@ FROM python:3.12-slim-bookworm AS build
 WORKDIR /src
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-ARG AIOMOQT="aiomoqt==0.15.0rc3"
-ARG AIOPQUIC="aiopquic==0.8.0rc3"
+ARG AIOMOQT="aiomoqt==0.15.0rc5"
+ARG AIOPQUIC="aiopquic==0.8.0rc4"
 RUN pip wheel --no-cache-dir --wheel-dir /wheels . "${AIOMOQT}" "${AIOPQUIC}"
 
 # moq2ts-cli: the release AppImage, extracted, with the libraries it expects from its
