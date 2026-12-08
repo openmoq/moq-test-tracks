@@ -11,7 +11,7 @@ global:
 
 # MSFTS contribution tracks (packaging msfts): unrestricted and admin tokens only.
 msfts:
-  max_total_kbps: 80000  # mux rate of all active msfts jobs together
+  max_total_kbps: 120000  # mux rate of all active msfts jobs together
   max_ttl_s: 86400
 
 per_key_defaults:
