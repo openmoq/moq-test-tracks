@@ -54,7 +54,8 @@ def root(tmp_path):
     adapter = tmp_path / "adapters" / "fake"
     adapter.mkdir(parents=True)
     (adapter / "manifest.yaml").write_text(
-        "contract_version: 2\nid: fake\nsources: [mpegts, mp4]\nstop: {signal: SIGINT, grace_s: 1}\n"
+        "contract_version: 3\nid: fake\nsources: [mpegts, mp4]\nstop: {signal: SIGINT, grace_s: 1}\n"
+        "goaway: listed\n"
     )
     (adapter / "run").write_text(FAKE_ADAPTER)
     (adapter / "run").chmod(0o755)
@@ -275,6 +276,7 @@ def test_job_cap(client):
         ({**_job(), "tool": "nope"}, "unknown or disabled tool"),
         ({**_job(), "ttl_s": 999999}, "ttl"),
         ({**_job(), "mode": "both"}, "mode both"),
+        ({**_job(), "goaway_hosts": ["10.0.0.1"]}, "goaway host"),
     ],
 )
 def test_rejections(client, body, text):
@@ -308,6 +310,23 @@ def test_clip_jobs(client, root):
     listed = client.get("/clips", headers=AUTH).json()
     assert listed[0]["id"] == "demo" and listed[0]["fetched"]["sha256"] == "abc"
     client.post("/stop-all", headers=AUTH)
+
+
+def test_goaway_hosts_reach_the_request(client, root):
+    job = client.post("/jobs", json=_job(goaway_hosts=["*.Example.net"]), headers=AUTH).json()
+    req = json.loads((root / "var" / "jobs" / job["id"] / "request.json").read_text())
+    assert req["goaway"] == {"hosts": ["*.example.net"]}
+    assert job["goaway_hosts"] == ["*.example.net"]
+    other = client.post("/jobs", json=_job("noise"), headers=AUTH).json()
+    assert other["goaway_hosts"] == []
+    client.post("/stop-all", headers=AUTH)
+
+
+def test_manifest_needs_goaway(root):
+    manifest = root / "adapters" / "fake" / "manifest.yaml"
+    manifest.write_text(manifest.read_text().replace("goaway: listed\n", ""))
+    with pytest.raises(ValueError, match="goaway must be none or listed"):
+        config.load(root)
 
 
 def test_key_job_limit(client):

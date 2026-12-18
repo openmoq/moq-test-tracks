@@ -186,7 +186,7 @@ def test_run_events_and_stop(fake_tool, tmp_path):
     assert "plain log line" in logs
     assert "plain log line" in (job.dir / "log").read_text()
     request = json.loads(job.request_file.read_text())
-    assert request["contract_version"] == 2 and request["mode"] == "publish"
+    assert request["contract_version"] == 3 and request["mode"] == "publish"
 
 
 def test_log_file_is_current_while_running(fake_tool, tmp_path):

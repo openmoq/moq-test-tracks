@@ -82,6 +82,14 @@ def test_fetch_history(changes, size):
     assert adapter._fetch_history(f) == size
 
 
+def test_goaway_follow():
+    argv = adapter.plan(_request(), python="py")["argv"]
+    assert argv[argv.index("--goaway-follow") + 1] == "none"
+    req = {**_request(), "goaway": {"hosts": ["*.example.net", "relay.example.org"]}}
+    argv = adapter.plan(req, python="py")["argv"]
+    assert argv[argv.index("--goaway-follow") + 1] == "*.example.net,relay.example.org"
+
+
 def test_fractional_rate_cadence():
     argv = adapter.plan(_request(frame_rate="29_97", group_ms=2002))["argv"]
     assert argv[argv.index("--ts-cadence") + 1] == "fps=30000/1001,gop=60"
@@ -245,6 +253,7 @@ def test_msfts_publishes_the_ts_to_every_relay():
     assert argv[i : i + 5] == ["--ts", "/work/source.ts", "--msfts", "--msfts-packets", "348"]
     assert argv[argv.index("--fetch-history") + 1] == str(2 * 1000 * 8000 // 8)
     assert "--pub-ns" in argv and "--catalog-interval" in argv and "--target-latency" in argv
+    assert argv[argv.index("--goaway-follow") + 1] == "none"
     for flag in ("--packaging", "--init-data", "--no-audio", "--catalog-bitrate", "--ts-cadence"):
         assert flag not in argv
 

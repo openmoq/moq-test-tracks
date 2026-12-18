@@ -27,7 +27,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
-from ..config import Config, endpoint_errors, job_errors
+from ..config import Config, endpoint_errors, goaway_hosts, job_errors
 from ..content import media, recipes
 from ..spec.fields import NamespaceError, TrackSpec
 from ..spec.namespace import Namespace, decode, from_text, render, to_slash
@@ -78,6 +78,7 @@ class JobIn(BaseModel):
     owner: str | None = None  # token id
     owner_name: str | None = None
     unrestricted: bool = False  # exempt from per-token limits; set by the api service
+    goaway_hosts: list[str] = []  # GOAWAY or REDIRECT targets allowed; set by the api service
     quiet: str | None = None  # refusal for new jobs in a quiet-host window; set by the api service
 
 
@@ -161,6 +162,7 @@ class Entry:
             "owner_name": self.owner_name,
             "endpoints": self._endpoints(),
             "plan": self.check.argv,
+            "goaway_hosts": req["goaway"]["hosts"],
             "source": self.check.source,
             "exit_code": self.exit_code,
             "error": self.error,
@@ -238,6 +240,10 @@ class Registry:
             raise Rejected(422, [str(e)]) from None
         if not isinstance(decoded.spec, TrackSpec):
             raise Rejected(422, [f"{decoded.protocol} jobs are not supported yet"])
+        try:
+            goaway_hosts(body.goaway_hosts)
+        except ValueError as e:
+            raise Rejected(422, [str(e)]) from None
         clip = self._clip(decoded.spec)
         endpoints = []
         for e in wanted:
@@ -285,6 +291,7 @@ class Registry:
             f"j_{secrets.token_hex(6)}", namespace, spec, relay,
             transport=transport, draft=draft, mode=body.mode, ttl_s=ttl, clip=clip,
             more_endpoints=[request_endpoint(*e) for e in rest],
+            goaway_hosts=goaway_hosts(body.goaway_hosts),
         )  # fmt: skip
         return Job(tool, req, spec, work, self.cache, nice=self.nice)
 

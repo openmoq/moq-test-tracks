@@ -248,6 +248,7 @@ def create_app(
                 "tool": tool,
                 "mode": pick("mode") or "publish",
                 "ttl_s": pick("ttl_s", int) or pick("ttl", int),
+                "goaway_hosts": list(p.goaway),
             }
             if "endpoints" in data:
                 body["endpoints"] = granted_endpoints(p, data)

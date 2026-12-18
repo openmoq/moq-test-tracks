@@ -72,6 +72,7 @@ def plan(req, python=sys.executable):
     argv += ["-N", "/".join(req["namespace"]), "--draft", str(endpoints[0]["draft"])]
     argv += ["-t", str(f["duration_s"] or 0), "--forward", "1", "--stats", "2", "--stats-json"]
     argv += ["--timestamp-mapping", "--reconnect", "--fetch-history", str(_fetch_history(f))]
+    argv += _goaway(req)
     argv.append("--pub-ns" if req["mode"] == "namespace" else "--pub-both")
     if not req["tls"].get("verify", True):
         argv.append("-k")
@@ -123,12 +124,19 @@ def _msfts_plan(req, python):
     argv += ["-N", "/".join(req["namespace"]), "--draft", str(endpoints[0]["draft"])]
     argv += ["-t", str(f["duration_s"] or 0), "--forward", "1", "--stats", "2", "--stats-json"]
     argv += ["--timestamp-mapping", "--reconnect", "--fetch-history", str(history)]
+    argv += _goaway(req)
     argv.append("--pub-ns" if req["mode"] == "namespace" else "--pub-both")
     if not req["tls"].get("verify", True):
         argv.append("-k")
     argv += ["--ts", path, "--msfts", "--msfts-packets", str(f["ts_packets"])]
     argv += ["--catalog-interval", "0", "--target-latency", str(TARGET_LATENCY_MS)]
     return {"accept": True, "source": "mpegts", "argv": argv, "notes": []}
+
+
+def _goaway(req):
+    """--goaway-follow: the hosts a GOAWAY may move the run to; none redials the URLs given."""
+    hosts = (req.get("goaway") or {}).get("hosts") or []
+    return ["--goaway-follow", ",".join(hosts) or "none"]
 
 
 def with_relays(event, endpoints):
