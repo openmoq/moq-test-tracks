@@ -11,6 +11,8 @@ How to add an entry: see [CONTRIBUTING.md](/CONTRIBUTING.md#changelog).
 
 ## Added
 
+- GOAWAY hosts: a token may list the hosts a relay's GOAWAY or REDIRECT may move its jobs to (`mtt tokens create --goaway-host relay.example.net|*.example.net`, claim `4`; `mtt run --goaway-host`). The list reaches the tool as `request.json` `goaway.hosts`, and jobs and `GET /api/v1/token` show it as `goaway_hosts`. Without a listed host, a job declines the move: it closes its session with the draining relay cleanly and redials that relay with backoff. A listed move that fails comes back.
+
 - CI tiers: every pull request runs ruff and the unit tests; `ci main` (push to main, nightly, and pull requests that change the image or the tier) adds thorough property tests with coverage, a build of the service image with its pins checked, and end-to-end tests that publish real jobs through a local aiomoqt-relay inside the image (`tests/e2e`, `MTT_E2E=1`). Each run writes a results summary to its Actions page.
 - Relay `us-ord-3`: moqx at `us-ord-3.moqx.akaleapi.net`, port 443, raw QUIC and WebTransport (`/moq-relay`), drafts 16 and 18.
 - Jobs and namespaces built from parameters or presets default to 10 audio frames per group (`adel=10`), not the draft's omitted 1; `adel=1` keeps one frame per group. A namespace passed in keeps its own audio delivery.
@@ -46,6 +48,7 @@ How to add an entry: see [CONTRIBUTING.md](/CONTRIBUTING.md#changelog).
 
 ## Changed
 
+- **Breaking:** tool contract version 3. A manifest must declare `goaway: none` (never dials an address a relay names) or `listed` (only `goaway.hosts`). The aiomoqt adapter passes `--goaway-follow`, which needs an aiomoqt release that has it. The moq2ts tool no longer offers draft 22, on which moqxr follows any GOAWAY address.
 - `msfts.max_total_kbps` is 120000, up from 80000: room for six 20 Mb/s relay copies of MSFTS tracks.
 - **Breaking:** aiomoqt 0.15.0rc5 on aiopquic 0.8.0rc4. The aiomoqt tool's catalogs are MSF draft-02 (`"version": "draft-02"`, was `draft-01`), and its LOCMAF tracks are version 0.4, signaled in `packagingMetadata` (was 0.3, in `locmafVersion`). Subscribers must support both; aiomoqt does from 0.15.0rc4, warp-player from 0.18.0. Catalog Group IDs start from the wall clock, a job that ends publishes a last catalog with `isComplete` and no tracks, and MSFTS tracks start at the first TS packet. The moq2ts tool's catalogs stay `draft-01`. `docs/local.md` installs the same aiomoqt.
 - The moq2ts tool runs moq2ts-cli 1.4.0-rc5. Each live Group starts at its random access point, so a Group's last Object is short, as with the aiomoqt tool (moq2ts#83). The session also stays open briefly after a source ends (moq2ts#85).

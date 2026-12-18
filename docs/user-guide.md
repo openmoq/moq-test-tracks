@@ -34,7 +34,8 @@ curl -s -H "$H" $U/api/v1/token
 
 ```json
 {"token_id": "2fb4139e28322b7d", "name": "peter-chave", "role": "run",
- "tier": "standard", "relays": ["us-ord-3"], "expires": 1801232230.0}
+ "tier": "standard", "relays": ["us-ord-3"], "goaway_hosts": [],
+ "expires": 1801232230.0}
 ```
 
 | Field | Meaning |
@@ -42,6 +43,7 @@ curl -s -H "$H" $U/api/v1/token
 | `role` | `view`: watch jobs. `run`: also start and stop your own. `admin`: also stop anyone's |
 | `tier` | `standard`: height up to 1080, up to 60 fps, TTL up to 1 h. `unrestricted`: the service's caps only (TTL up to 24 h) |
 | `relays` | the relays you may publish to |
+| `goaway_hosts` | where a relay's GOAWAY may move your tracks ([below](#when-a-relay-goes-away)) |
 | `expires` | Unix time; after it every request gets 401 |
 
 ## The dashboard
@@ -146,6 +148,16 @@ curl -s -X POST -H "$H" "$U/api/v1/jobs?preset=720p30&relay=us-ord-3&draft=18&tt
 ```
 
 To publish to a relay that is not offered to you, ask the operators.
+
+## When a relay goes away
+
+A relay that restarts or drains sends GOAWAY, sometimes with the address of
+another relay. Your tracks move there only if its host is in your token's
+`goaway_hosts`; the job's events show a `goaway` event with what happened.
+Otherwise the job leaves the relay cleanly and redials it until it is back,
+so your tracks stay where you asked for them. If you run a relay fleet and
+want your tracks to follow its drains, ask the operators for a token that
+lists its hosts.
 
 ## Playing it
 

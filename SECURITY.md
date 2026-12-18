@@ -25,7 +25,8 @@ images, and the deployment configuration in this repo.
 Out of scope: vulnerabilities in the media tools it launches (aiomoqt, moxygen,
 etc.) or in the relays it publishes to — report those to the owning project.
 Reports that show how this service can be used to reach or amplify traffic
-toward a third party via a tool or relay are in scope.
+toward a third party via a tool or relay are in scope, including a GOAWAY or
+REDIRECT that moves a job to a host its token does not list.
 
 ## Supported Versions
 

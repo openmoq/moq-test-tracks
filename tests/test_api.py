@@ -198,10 +198,49 @@ def test_tokens(tmp_path):
         ({"role": "root"}, "role must be"),
         ({"name": 'a "b"'}, "name:"),
         ({"relays": [""]}, "must not be empty"),
+        ({"goaway": ["*"]}, "goaway host"),
+        ({"goaway": [f"h{i}.example.net" for i in range(17)]}, "at most 16"),
     ):
         args = {"name": "dave", "role": "run", **kw}
         with pytest.raises(ValueError, match=text):
             auth.mint(SIGNER, args.pop("name"), args.pop("role"), **args)
+
+
+@pytest.mark.parametrize(
+    "given, hosts",
+    [
+        ([], ()),
+        (["Relay.Example.NET."], ("relay.example.net",)),
+        (["*.example.net", "a.example.net", "*.example.net"], ("*.example.net", "a.example.net")),
+        (["moqx-000.ci.openmoq.org"], ("moqx-000.ci.openmoq.org",)),
+    ],
+)
+def test_goaway_hosts(given, hosts):
+    assert config.goaway_hosts(given) == hosts
+
+
+@pytest.mark.parametrize(
+    "host, text",
+    [
+        ("*", "DNS name"),
+        ("*.net", "DNS name"),
+        ("net", "DNS name"),
+        ("10.0.0.1", "DNS name"),
+        ("[::1]", "DNS name"),
+        ("relay.example.net:4433", "DNS name"),
+        ("moqt://relay.example.net", "DNS name"),
+        ("a..example.net", "DNS name"),
+        ("-a.example.net", "DNS name"),
+        ("a.*.example.net", "DNS name"),
+        ("x" * 64 + ".example.net", "DNS name"),
+        ("relay.localhost", "local or reserved"),
+        ("*.corp.internal", "local or reserved"),
+        ("printer.home.arpa", "local or reserved"),
+    ],
+)
+def test_goaway_hosts_refused(host, text):
+    with pytest.raises(ValueError, match=text):
+        config.goaway_hosts([host])
 
 
 def unwrap(token):
@@ -221,7 +260,11 @@ def test_token_structure():
     assert (claims[1], claims[2], claims[7].hex()) == ("mtt", "alice", p.token_id)
     assert claims["mtt"] == {1: "admin", 2: ["moqx-main"], 3: "unrestricted"}
     standard = cbor2.loads(unwrap(mint("bob")).value.value[2])
-    assert 3 not in standard["mtt"]  # the default tier is left out
+    assert 3 not in standard["mtt"] and 4 not in standard["mtt"]  # defaults are left out
+    hosts = cbor2.loads(unwrap(mint("eve", goaway=["*.example.net"])).value.value[2])
+    assert hosts["mtt"][4] == ["*.example.net"]
+    for bad in ("*.example.net", ["*.Example.net"], ["10.0.0.1"], [1]):
+        assert auth.principal({**claims, "mtt": {1: "run", 2: [], 4: bad}}) is None
     assert SIGNER.open(SIGNER.sign([1, 2])) is None  # a MAC'd payload that is not a map
     assert auth.principal({1: "mtt", 2: "x", 4: 1, 6: 1, 7: b"x" * 8}) is None
     assert auth.principal({**claims, "mtt": {1: "run", 2: "moqx-main"}}) is None
@@ -238,11 +281,12 @@ def test_db_drops_old_keys_table(tmp_path):
 
 def test_sessions(tmp_path):
     db = Db(tmp_path / "s.sqlite")
-    token, p = auth.mint(SIGNER, "alice", "run", relays=["moqx-main"])
+    token, p = auth.mint(SIGNER, "alice", "run", relays=["moqx-main"], goaway=["a.example.net"])
     sessions = auth.Sessions(SECRET, db)
     cookie, max_age = sessions.issue(p)
     s = sessions.verify(cookie)
     assert (s.token_id, s.name, s.role, s.relays) == (p.token_id, p.name, p.role, p.relays)
+    assert s.goaway == ("a.example.net",)
     assert max_age == pytest.approx(auth.SESSION_TTL_S, abs=2)
     assert s.expires <= time.time() + auth.SESSION_TTL_S
     assert auth.verify(SIGNER, db, cookie) is None  # a session is not a token
@@ -298,6 +342,15 @@ def test_cli_tokens(tmp_path, capsys, monkeypatch):
         assert tokens("create", *bad, *root) == 2
     assert tokens("create", "--name", "vic", "--role", "view", *root) == 0
     capsys.readouterr()
+    hosts = ("--goaway-host", "*.Example.net", "--goaway-host", "relay.example.org")
+    assert tokens("create", "--name", "eve", "--relay", "moqx-main", *hosts, *root) == 0
+    out = capsys.readouterr()
+    eve = out.out.strip()
+    assert auth.principal(SIGNER.open(eve)).goaway == ("*.example.net", "relay.example.org")
+    assert "goaway *.example.net,relay.example.org" in out.err
+    bad = ("--goaway-host", "10.0.0.1")
+    assert tokens("create", "--name", "eve", "--relay", "moqx-main", *bad, *root) == 2
+    assert "goaway host" in capsys.readouterr().err
     assert tokens("revoke", token_id(alice), "--reason", "left") == 0
     assert tokens("revoke", token_id(alice)) == 2
     assert tokens("revoke", "not-an-id") == 2
@@ -306,8 +359,8 @@ def test_cli_tokens(tmp_path, capsys, monkeypatch):
     assert tokens("list") == 0
     rows = {line.split()[-1]: line.split() for line in capsys.readouterr().out.splitlines()}
     assert rows["alice"][3] == "revoked" and rows["bob"][3] == "active"
-    assert rows["bob"][1:3] == ["admin", "standard"] and rows["bob"][-2] == "us-ord-3"
-    assert rows["vic"][-2] == "-"
+    assert rows["bob"][1:3] == ["admin", "standard"] and rows["bob"][-3:-1] == ["us-ord-3", "-"]
+    assert rows["vic"][-3] == "-" and rows["eve"][-2] == "*.example.net,relay.example.org"
     monkeypatch.setattr("sys.stdin", io.StringIO(alice + "\n"))
     assert tokens("show") == 0
     shown = json.loads(capsys.readouterr().out)
@@ -318,7 +371,7 @@ def test_cli_tokens(tmp_path, capsys, monkeypatch):
     assert tokens("show", "--file", str(path)) == 2
     assert tokens("list") == 0  # listing needs no secret
     actions = [r["action"] for r in Db(Path(db)).query("SELECT action FROM audit")]
-    assert actions.count("token_created") == 3 and actions.count("token_revoked") == 2
+    assert actions.count("token_created") == 4 and actions.count("token_revoked") == 2
     assert bob not in Path(db).read_bytes().decode(errors="replace")
 
 
@@ -388,6 +441,17 @@ def test_relay_grants(client, stub):
     r = client.post("/api/v1/jobs", json={"preset": "360p"}, headers=none)
     assert r.status_code == 403 and "grants no relays" in r.text
     assert len(stub.posted) == 1
+
+
+def test_jobs_carry_the_tokens_goaway_hosts(client, stub):
+    for path in ("/api/v1/jobs", "/api/v1/jobs/check"):
+        moving = bearer(mint("moving", goaway=["*.example.net"]))
+        assert client.post(path, json={"preset": "360p"}, headers=moving).status_code < 300
+    assert stub.posted[-1]["goaway_hosts"] == ["*.example.net"]
+    staying = bearer(mint("staying"))
+    assert client.post("/api/v1/jobs", json={"preset": "360p"}, headers=staying).status_code == 201
+    assert stub.posted[-1]["goaway_hosts"] == []
+    assert client.get("/api/v1/token", headers=moving).json()["goaway_hosts"] == ["*.example.net"]
 
 
 def test_endpoints_need_every_relay_granted(client, stub):

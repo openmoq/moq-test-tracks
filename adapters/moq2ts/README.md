@@ -33,6 +33,10 @@ adds `endpoints` to `stats`: each relay's `objects` and `dropped` (Objects sent
 and dropped) and `queued_bytes`, by URL. Its reconnect lines don't name the
 relay, so reconnects aren't counted per relay.
 
+GOAWAY: on drafts 22 and later moqxr follows any New Session URI, so the
+manifest leaves out draft 22 (`goaway: none`). On earlier drafts moq2ts-cli
+treats a GOAWAY as a relay loss and redials its endpoint.
+
 Relay loss: moq2ts-cli reconnects in-process (after 2 s, then 2 s longer per
 failed attempt, up to 60 s) and resumes at the next Group. It exits 1 when 10
 attempts fail before any connection has worked; the adapter exits 69 for it,
@@ -43,4 +47,5 @@ so the runner restarts the run with backoff. 2 (invalid arguments) becomes 70.
 | Gap | Ask for moq2ts |
 |-----|----------------|
 | reconnects within moq2ts-cli are not reported, so the job stays `running` while it reconnects | a line per connection state on stdout |
+| on draft 22 and later a GOAWAY's New Session URI is followed to any host | a host list for GOAWAY and REDIRECT addresses |
 | the release AppImage targets Ubuntu 24.04 and leaves out fontconfig, harfbuzz, ALSA, GL and others | a build for older glibc, or a CLI-only bundle |

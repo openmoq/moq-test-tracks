@@ -40,6 +40,15 @@ def test_url_relay_tool_without_drafts():
     assert _url_relay("moqt://h:1", any_draft, 17).default_draft == 17
 
 
+def test_run_goaway_hosts(capsys):
+    assert run("--relay", "aiomoqt-relay") == 0
+    assert "--goaway-follow none" in capsys.readouterr().out
+    assert run("--relay", "aiomoqt-relay", "--goaway-host", "*.example.net") == 0
+    assert "--goaway-follow *.example.net" in capsys.readouterr().out
+    assert run("--relay", "aiomoqt-relay", "--goaway-host", "localhost") == 2
+    assert "goaway host" in capsys.readouterr().err
+
+
 def test_run_relay_url_scheme(capsys):
     assert run("--relay", "http://127.0.0.1:4443") == 2
     assert "must start moqt:// or https://" in capsys.readouterr().err

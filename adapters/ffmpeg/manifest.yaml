@@ -1,5 +1,5 @@
 # Contract: docs/tool-contract.md#manifest
-contract_version: 2
+contract_version: 3
 id: ffmpeg
 name: ffmpeg MoQ muxer (libmoq)
 repository: https://github.com/openmoq/FFmpeg
@@ -9,6 +9,7 @@ sources: []  # generates and encodes in-process
 stop:
   signal: SIGINT
   grace_s: 3
+goaway: none  # moqenc ignores GOAWAY
 capabilities:
   catalog: [msf]
   init_data: [catalog]

@@ -20,6 +20,7 @@ A token states:
 | role | `view`, `run` or `admin`, `--role` |
 | tier | `standard` or `unrestricted`, `--tier` |
 | relays | the relay ids it may publish to, `--relay` (repeat for more) |
+| goaway hosts | where a relay's GOAWAY may move its jobs, `--goaway-host` (repeat for more); none by default |
 | expiry | `--expires-days`: 30 by default, at most 365; at most 30 for `unrestricted` |
 | id | 16 hex digits, generated; used to revoke it and to own its jobs |
 
@@ -62,6 +63,27 @@ another relay is refused with 403. When a job names no relay, the service
 default (`moqx-main`) is used if granted, else the token's first relay.
 
 A `view` token needs no relays. `run` and `admin` tokens need at least one.
+
+### GOAWAY hosts
+
+A relay that is going away sends GOAWAY, often with the address of the relay
+to move to. A job moves only to a host its token lists:
+
+```sh
+mtt tokens create --name alice --relay moqx-main \
+    --goaway-host moqx-000.ci.openmoq.org --goaway-host '*.example.net'
+```
+
+`*.example.net` matches any subdomain but not `example.net` itself. Hosts are
+DNS names (at most 16), never IP addresses or local names. Listing a host is
+a promise that its operator may receive the token's tracks, so list only
+hosts the holder asked for and you trust.
+
+Without a listed host, the job leaves the draining relay cleanly and redials
+it, 1, 2, 4 … 30 s apart, until it takes clients again or the job ends. A
+listed move that fails comes back to the job's relay. The same list applies
+to REDIRECT. Tools declare in their manifest whether they follow listed hosts
+or never move (docs/tool-contract.md).
 
 ## Issuing
 
@@ -219,8 +241,9 @@ yet.
 CWT. This is the structure of a Common Access Token (CTA-5007). The protected
 header carries the algorithm and a key id derived from the secret. The claims
 are `iss` (`mtt`), `sub` (holder), `exp`, `iat`, `cti` (8 bytes, the id) and
-the private claim `mtt`: `{1: role, 2: [relay ids], 3: tier}`, with `3` left
-out for `standard`. A token is 145–200 characters.
+the private claim `mtt`: `{1: role, 2: [relay ids], 3: tier, 4: [goaway
+hosts]}`, with `3` left out for `standard` and `4` when there are none. A
+token is 145–200 characters, longer with goaway hosts.
 
 The service decodes nothing in a token until its MAC verifies: it reads the
 outer structure with a strict parser and only then parses the claims.
