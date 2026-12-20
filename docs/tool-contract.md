@@ -178,10 +178,10 @@ These rules hold for every tool. They restate the draft operationally.
   there before leaving the old session, and close the old one once the new
   relay has answered every track.
 - A move fails when nothing usable is left: no answer, SETUP or the
-  namespace refused, every track refused, a GOAWAY from the new relay, or
-  the new session lost within 30 s. Then go back to the relay the job moved
-  from. After a move succeeds, the new relay replaces the old one: a later
-  loss redials it.
+  namespace refused, every track refused, or the new session lost or sent a
+  GOAWAY within 30 s. Then go back to the relay the job moved from. A move
+  that lasts 30 s makes the new relay the job's relay: a later loss redials
+  it.
 - Decline any other address politely: start no new requests on that
   session, close it with NO_ERROR once its subscriptions end or shortly
   before the GOAWAY's timeout, then redial the relay it was on, 1, 2, 4 …
