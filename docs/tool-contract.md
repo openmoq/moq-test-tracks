@@ -366,8 +366,9 @@ To refuse:
   - `goaway` reports each GOAWAY: `url` is the session it came on, `to` its
     address (scheme, host and port only, null when it names none), and
     `action` one of `followed` (with `refused`, tracks the new relay
-    refused), `declined` (with `reason`), `came_back` (with `reason`, after a
-    `followed`) or `redial` (no address).
+    refused), `declined` (with `reason`), `came_back` (with `reason`; `url`
+    and `to` repeat the failed move, and the job goes back to `url`) or
+    `redial` (no address).
   - With several endpoints, `tracks` counts all relays together, and
     `stats` may add `endpoints`: each relay's counters by URL, for example
     `"endpoints":{"moqt://…":{"objects":360,"dropped":0}}`. The service shows
