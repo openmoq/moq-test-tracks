@@ -11,8 +11,7 @@ How to add an entry: see [CONTRIBUTING.md](/CONTRIBUTING.md#changelog).
 
 ## Added
 
-- GOAWAY hosts: a token may list the hosts a relay's GOAWAY or REDIRECT may move its jobs to (`mtt tokens create --goaway-host relay.example.net|*.example.net`, claim `4`; `mtt run --goaway-host`). The list reaches the tool as `request.json` `goaway.hosts`, and jobs and `GET /api/v1/token` show it as `goaway_hosts`. Without a listed host, a job declines the move: it closes its session with the draining relay cleanly and redials that relay with backoff. A listed move that fails comes back.
-
+- Jobs follow a relay's GOAWAY or REDIRECT only to the relays their token grants. The tool gets those relays' hosts as `request.json` `goaway.hosts`, and jobs show them as `goaway_hosts` (`mtt run --goaway-host` for runs without a token). A GOAWAY to anywhere else is declined: the job closes its session with the draining relay cleanly and redials that relay with backoff. A move that fails goes back to the relay the job moved from; after one that succeeds, the new relay is the job's relay.
 - CI tiers: every pull request runs ruff and the unit tests; `ci main` (push to main, nightly, and pull requests that change the image or the tier) adds thorough property tests with coverage, a build of the service image with its pins checked, and end-to-end tests that publish real jobs through a local aiomoqt-relay inside the image (`tests/e2e`, `MTT_E2E=1`). Each run writes a results summary to its Actions page.
 - Relay `us-ord-3`: moqx at `us-ord-3.moqx.akaleapi.net`, port 443, raw QUIC and WebTransport (`/moq-relay`), drafts 16 and 18.
 - Jobs and namespaces built from parameters or presets default to 10 audio frames per group (`adel=10`), not the draft's omitted 1; `adel=1` keeps one frame per group. A namespace passed in keeps its own audio delivery.

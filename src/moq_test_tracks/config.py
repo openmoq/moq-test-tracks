@@ -8,12 +8,15 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import signal
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -24,9 +27,7 @@ MODES = ("namespace", "publish")
 ATTRIBUTION = re.compile(r"[\w .()&/|©-]{1,80}")  # drawn verbatim by ffmpeg drawtext
 # Manifest `goaway`: none never dials a GOAWAY or REDIRECT address; listed only goaway.hosts.
 GOAWAY_MODES = ("none", "listed")
-GOAWAY_MAX_HOSTS = 16
 _DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
-_LOCAL_NAMES = ("localhost", "local", "internal", "invalid", "home.arpa")
 
 
 @dataclass(frozen=True)
@@ -100,26 +101,32 @@ class Config:
         return (*self.policy.namespace_prefix, tool)
 
 
-def goaway_hosts(patterns) -> tuple[str, ...]:
-    """Normalized hosts a job may follow a GOAWAY or REDIRECT to: `relay.example.net`, or
-    `*.example.net` for its subdomains. DNS names of two labels or more; no IP literals."""
+def goaway_hosts(hosts: Iterable[str]) -> tuple[str, ...]:
+    """Normalized hosts a job may follow a GOAWAY or REDIRECT to: DNS names or IP addresses."""
     out: list[str] = []
-    for raw in patterns:
+    for raw in hosts:
         host = str(raw).strip().lower().rstrip(".")
-        name = host.removeprefix("*.")
-        labels = name.split(".")
-        if (
-            len(name) > 253 or len(labels) < 2 or labels[-1].isdigit()
-            or not all(_DNS_LABEL.fullmatch(label) for label in labels)
-        ):  # fmt: skip
-            raise ValueError(f"goaway host {raw!r}: a DNS name, relay.example.net or *.example.net")
-        if any(name == n or name.endswith("." + n) for n in _LOCAL_NAMES):
-            raise ValueError(f"goaway host {raw!r}: a local or reserved name")
+        if not _is_ip(host) and (
+            len(host) > 253 or not all(_DNS_LABEL.fullmatch(label) for label in host.split("."))
+        ):
+            raise ValueError(f"goaway host {raw!r}: a DNS name or IP address")
         if host not in out:
             out.append(host)
-    if len(out) > GOAWAY_MAX_HOSTS:
-        raise ValueError(f"at most {GOAWAY_MAX_HOSTS} goaway hosts")
     return tuple(out)
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def relay_hosts(relays: Iterable[Relay]) -> tuple[str, ...]:
+    """The hosts of the relays' endpoints."""
+    urls = (url for r in relays for url in r.endpoints.values())
+    return goaway_hosts(h for url in urls if (h := urlsplit(url).hostname))
 
 
 def find_root(start: Path | None = None) -> Path:

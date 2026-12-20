@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import dataclasses
 import hashlib
 import hmac
 import json
@@ -21,16 +20,14 @@ from dataclasses import dataclass
 
 import cbor2
 
-from ..config import goaway_hosts
 from .db import Db
 
 ROLES = ("view", "run", "admin")  # each role includes the ones before it
 TIERS = ("standard", "unrestricted")
 PREFIX = "mtt1_"
 ISSUER = "mtt"
-# private claim {1: role, 2: relays, 3: tier (absent: standard), 4: goaway hosts (absent: none)}
-CLAIM = "mtt"
-ROLE, RELAYS, TIER, GOAWAY = 1, 2, 3, 4
+CLAIM = "mtt"  # private claim {1: role, 2: relays, 3: tier (absent: standard)}
+ROLE, RELAYS, TIER = 1, 2, 3
 DEFAULT_DAYS = 30
 MAX_DAYS = 365
 UNRESTRICTED_MAX_DAYS = 30
@@ -55,7 +52,6 @@ class Principal:
     tier: str = "standard"
     relays: tuple[str, ...] = ()
     expires: float = 0.0
-    goaway: tuple[str, ...] = ()  # hosts its jobs may follow a GOAWAY or REDIRECT to
 
     def can(self, role: str) -> bool:
         return ROLES.index(self.role) >= ROLES.index(role)
@@ -72,7 +68,6 @@ class Principal:
             "role": self.role,
             "tier": self.tier,
             "relays": list(self.relays),
-            "goaway_hosts": list(self.goaway),
             "expires": self.expires,
         }
 
@@ -144,8 +139,6 @@ def _claims(p: Principal, issued: float) -> dict:
     grant = {ROLE: p.role, RELAYS: list(p.relays)}
     if p.tier != "standard":
         grant[TIER] = p.tier
-    if p.goaway:
-        grant[GOAWAY] = list(p.goaway)
     return {
         ISS: ISSUER,
         SUB: p.name,
@@ -170,15 +163,7 @@ def principal(claims: dict) -> Principal | None:
         return None
     if not (isinstance(relays, list) and all(isinstance(r, str) for r in relays)):
         return None
-    hosts = m.get(GOAWAY, [])
-    if not (isinstance(hosts, list) and all(isinstance(h, str) for h in hosts)):
-        return None
-    try:
-        if goaway_hosts(hosts) != tuple(hosts):
-            return None
-    except ValueError:
-        return None
-    return Principal(cti.hex(), name, role, tier, tuple(relays), float(exp), tuple(hosts))
+    return Principal(cti.hex(), name, role, tier, tuple(relays), float(exp))
 
 
 def mint(
@@ -188,7 +173,6 @@ def mint(
     *,
     relays: tuple[str, ...] | list[str] = (),
     tier: str = "standard",
-    goaway: tuple[str, ...] | list[str] = (),
     expires_days: float = DEFAULT_DAYS,
     now: float | None = None,
 ) -> tuple[str, Principal]:
@@ -206,10 +190,9 @@ def mint(
     relays = tuple(dict.fromkeys(relays))
     if any(not r for r in relays):
         raise ValueError("relay ids must not be empty")
-    hosts = goaway_hosts(goaway)
     now = time.time() if now is None else now
     expires = float(int(now + expires_days * 86400))
-    p = Principal(secrets.token_hex(8), name, role, tier, relays, expires, hosts)
+    p = Principal(secrets.token_hex(8), name, role, tier, relays, expires)
     return signer.sign(_claims(p, now)), p
 
 
@@ -272,7 +255,7 @@ class Sessions:
         """The cookie value and its lifetime in seconds."""
         now = time.time()
         expires = min(p.expires, float(int(now + SESSION_TTL_S)))
-        session = dataclasses.replace(p, expires=expires)
+        session = Principal(p.token_id, p.name, p.role, p.tier, p.relays, expires)
         return self._signer.sign(_claims(session, now)), max(1, int(expires - now))
 
     def verify(self, value: str) -> Principal | None:

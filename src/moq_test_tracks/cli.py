@@ -452,7 +452,6 @@ def cmd_tokens(args: argparse.Namespace) -> int:
                 args.role,
                 relays=args.relay,
                 tier=args.tier,
-                goaway=args.goaway_host,
                 expires_days=args.expires_days,
             )
         except ValueError as e:
@@ -466,10 +465,8 @@ def cmd_tokens(args: argparse.Namespace) -> int:
             print(token)
         auth.record(db, p)
         relays = ",".join(p.relays) or "-"
-        hosts = ",".join(p.goaway) or "-"
         print(
-            f"{p.token_id}  {p.role} {p.tier}  relays {relays}  goaway {hosts}  "
-            f"expires {_utc(p.expires)}  {p.name}",
+            f"{p.token_id}  {p.role} {p.tier}  relays {relays}  expires {_utc(p.expires)}  {p.name}",
             file=sys.stderr,
         )
         if not args.out:
@@ -477,10 +474,9 @@ def cmd_tokens(args: argparse.Namespace) -> int:
     elif command == "list":
         for t in auth.issued(db):
             relays = ",".join(t["relays"]) or "-"
-            hosts = ",".join(t.get("goaway_hosts") or ()) or "-"
             print(
                 f"{t['token_id']}  {t['role']:5}  {t['tier']:12}  {t['status']:7}  "
-                f"{_utc(t['expires'])}  {relays}  {hosts}  {t['name']}"
+                f"{_utc(t['expires'])}  {relays}  {t['name']}"
             )
     elif command == "revoke":
         if not re.fullmatch(r"[0-9a-f]{16}", args.token_id):
@@ -529,7 +525,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="HOST",
-        help="a host (or *.domain) a relay's GOAWAY may move the job to; repeat for more"
+        help="a host a relay's GOAWAY may move the job to; repeat for more"
         " (default: none, the job redials its relay)",
     )
     run.add_argument("--mode", choices=MODES, default="publish")
@@ -586,14 +582,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="ID",
         help="a relay id from config/relays.yaml it may publish to; repeat for more",
-    )
-    create.add_argument(
-        "--goaway-host",
-        action="append",
-        default=[],
-        metavar="HOST",
-        help="a host (or *.domain) a relay's GOAWAY may move its jobs to; repeat for more"
-        " (default: none)",
     )
     create.add_argument("--expires-days", type=float, default=30, help="default 30, at most 365")
     create.add_argument("--out", metavar="FILE", help="write it to a new file only you can read")

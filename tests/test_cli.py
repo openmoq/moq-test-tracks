@@ -43,9 +43,9 @@ def test_url_relay_tool_without_drafts():
 def test_run_goaway_hosts(capsys):
     assert run("--relay", "aiomoqt-relay") == 0
     assert "--goaway-follow none" in capsys.readouterr().out
-    assert run("--relay", "aiomoqt-relay", "--goaway-host", "*.example.net") == 0
-    assert "--goaway-follow *.example.net" in capsys.readouterr().out
-    assert run("--relay", "aiomoqt-relay", "--goaway-host", "localhost") == 2
+    assert run("--relay", "aiomoqt-relay", "--goaway-host", "Relay.Example.net") == 0
+    assert "--goaway-follow relay.example.net" in capsys.readouterr().out
+    assert run("--relay", "aiomoqt-relay", "--goaway-host", "*.example.net") == 2
     assert "goaway host" in capsys.readouterr().err
 
 

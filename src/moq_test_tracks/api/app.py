@@ -20,7 +20,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from ..config import Config
+from ..config import Config, relay_hosts
 from ..spec.fields import NamespaceError, TrackSpec
 from ..spec.namespace import decode, encode, from_text, render, to_slash
 from . import auth, presets
@@ -248,7 +248,9 @@ def create_app(
                 "tool": tool,
                 "mode": pick("mode") or "publish",
                 "ttl_s": pick("ttl_s", int) or pick("ttl", int),
-                "goaway_hosts": list(p.goaway),
+                "goaway_hosts": list(
+                    relay_hosts(cfg.relays[r] for r in p.relays if r in cfg.relays)
+                ),
             }
             if "endpoints" in data:
                 body["endpoints"] = granted_endpoints(p, data)

@@ -163,7 +163,7 @@ with the `mtt_00` layout.
 A job response carries `id`, `state`, `namespace`, `namespace_safe`, `tracks`,
 `tool`, `relay`, `url`, `transport`, `draft`, `mode`, `ttl_s`, `created`,
 `expires`, `owner`, `owner_name`, `plan` (the tool's command line),
-`goaway_hosts` (from the starting token), `source`, `exit_code`, `error`,
+`goaway_hosts` (its token's relay hosts), `source`, `exit_code`, `error`,
 `last_stats`, `restarts` and `endpoints`. `relay`, `url`,
 `transport` and `draft` name the first relay; `endpoints` lists every relay
 with its `url`, `transport`, `draft`, `up` (whether the tool reports it

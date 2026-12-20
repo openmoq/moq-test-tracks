@@ -134,7 +134,7 @@ def _msfts_plan(req, python):
 
 
 def _goaway(req):
-    """--goaway-follow: the hosts a GOAWAY may move the run to; none redials the URLs given."""
+    """--goaway-follow: the hosts a GOAWAY may move the run to; with none it never moves."""
     hosts = (req.get("goaway") or {}).get("hosts") or []
     return ["--goaway-follow", ",".join(hosts) or "none"]
 

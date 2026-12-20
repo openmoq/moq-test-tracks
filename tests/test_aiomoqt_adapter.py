@@ -85,9 +85,9 @@ def test_fetch_history(changes, size):
 def test_goaway_follow():
     argv = adapter.plan(_request(), python="py")["argv"]
     assert argv[argv.index("--goaway-follow") + 1] == "none"
-    req = {**_request(), "goaway": {"hosts": ["*.example.net", "relay.example.org"]}}
+    req = {**_request(), "goaway": {"hosts": ["relay.example.net", "relay.example.org"]}}
     argv = adapter.plan(req, python="py")["argv"]
-    assert argv[argv.index("--goaway-follow") + 1] == "*.example.net,relay.example.org"
+    assert argv[argv.index("--goaway-follow") + 1] == "relay.example.net,relay.example.org"
 
 
 def test_fractional_rate_cadence():

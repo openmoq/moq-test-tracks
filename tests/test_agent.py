@@ -276,7 +276,7 @@ def test_job_cap(client):
         ({**_job(), "tool": "nope"}, "unknown or disabled tool"),
         ({**_job(), "ttl_s": 999999}, "ttl"),
         ({**_job(), "mode": "both"}, "mode both"),
-        ({**_job(), "goaway_hosts": ["10.0.0.1"]}, "goaway host"),
+        ({**_job(), "goaway_hosts": ["*.example.net"]}, "goaway host"),
     ],
 )
 def test_rejections(client, body, text):
@@ -313,10 +313,10 @@ def test_clip_jobs(client, root):
 
 
 def test_goaway_hosts_reach_the_request(client, root):
-    job = client.post("/jobs", json=_job(goaway_hosts=["*.Example.net"]), headers=AUTH).json()
+    job = client.post("/jobs", json=_job(goaway_hosts=["Relay.Example.net"]), headers=AUTH).json()
     req = json.loads((root / "var" / "jobs" / job["id"] / "request.json").read_text())
-    assert req["goaway"] == {"hosts": ["*.example.net"]}
-    assert job["goaway_hosts"] == ["*.example.net"]
+    assert req["goaway"] == {"hosts": ["relay.example.net"]}
+    assert job["goaway_hosts"] == ["relay.example.net"]
     other = client.post("/jobs", json=_job("noise"), headers=AUTH).json()
     assert other["goaway_hosts"] == []
     client.post("/stop-all", headers=AUTH)
