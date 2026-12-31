@@ -8,20 +8,26 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import signal
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
 from .spec.fields import CLIP_ID, CONTENTS, NA, RESERVED, TrackSpec
 
-CONTRACT_VERSION = 2
+CONTRACT_VERSION = 3
 MODES = ("namespace", "publish")
 ATTRIBUTION = re.compile(r"[\w .()&/|©-]{1,80}")  # drawn verbatim by ffmpeg drawtext
+# Manifest `goaway`: none never dials a GOAWAY or REDIRECT address; listed only goaway.hosts.
+GOAWAY_MODES = ("none", "listed")
+_DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
 @dataclass(frozen=True)
@@ -45,6 +51,7 @@ class Tool:
     capabilities: dict
     adapter: Path
     max_jobs: int
+    goaway: str = "none"
 
 
 @dataclass(frozen=True)
@@ -92,6 +99,34 @@ class Config:
     def prefix(self, tool: str) -> tuple[str, ...]:
         """Namespace prefix for a tool."""
         return (*self.policy.namespace_prefix, tool)
+
+
+def goaway_hosts(hosts: Iterable[str]) -> tuple[str, ...]:
+    """Normalized hosts a job may follow a GOAWAY or REDIRECT to: DNS names or IP addresses."""
+    out: list[str] = []
+    for raw in hosts:
+        host = str(raw).strip().lower().rstrip(".")
+        if not _is_ip(host) and (
+            len(host) > 253 or not all(_DNS_LABEL.fullmatch(label) for label in host.split("."))
+        ):
+            raise ValueError(f"goaway host {raw!r}: a DNS name or IP address")
+        if host not in out:
+            out.append(host)
+    return tuple(out)
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def relay_hosts(relays: Iterable[Relay]) -> tuple[str, ...]:
+    """The hosts of the relays' endpoints."""
+    urls = (url for r in relays for url in r.endpoints.values())
+    return goaway_hosts(h for url in urls if (h := urlsplit(url).hostname))
 
 
 def find_root(start: Path | None = None) -> Path:
@@ -178,6 +213,8 @@ def load(root: Path | None = None) -> Config:
         m = _yaml(adapter_dir / "manifest.yaml")
         if m.get("contract_version") != CONTRACT_VERSION:
             continue
+        if m.get("goaway") not in GOAWAY_MODES:
+            raise ValueError(f"{adapter_dir}/manifest.yaml: goaway must be none or listed")
         tools[tid] = Tool(
             id=tid,
             name=m.get("name", tid),
@@ -189,6 +226,7 @@ def load(root: Path | None = None) -> Config:
             capabilities=dict(m.get("capabilities", {})),
             adapter=adapter_dir / "run",
             max_jobs=int(t.get("max_jobs", 1)),
+            goaway=m["goaway"],
         )
     p = _yaml(root / "config" / "policy.yaml")
     per_key = p.get("per_key_defaults", {})

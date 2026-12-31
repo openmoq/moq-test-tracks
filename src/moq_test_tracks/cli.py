@@ -20,7 +20,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from .config import MODES, Relay, Tool, job_errors
+from .config import MODES, Relay, Tool, goaway_hosts, job_errors
 from .config import load as load_config
 from .content import media
 from .runner.request import build as build_request
@@ -279,9 +279,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     )  # fmt: skip
     if errors:
         return _fail(errors)
+    try:
+        hosts = goaway_hosts(args.goaway_host)
+    except ValueError as e:
+        return _fail([str(e)])
     req = build_request(
         f"j_{secrets.token_hex(4)}", tuple(namespace), decoded.spec, relay,
         transport=transport, draft=draft, mode=args.mode, ttl_s=ttl, clip=clip,
+        goaway_hosts=hosts,
     )  # fmt: skip
     print(f"namespace: {to_slash(namespace)}")
     work = Path(args.work) if args.work else cfg.root / "var" / "jobs"
@@ -515,6 +520,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--transport", choices=("moqt", "webtransport"), help="default: moqt, or the URL's"
     )
     run.add_argument("--draft", type=int, help="MoQT draft (default: the relay's default)")
+    run.add_argument(
+        "--goaway-host",
+        action="append",
+        default=[],
+        metavar="HOST",
+        help="a host a relay's GOAWAY may move the job to; repeat for more"
+        " (default: none, the job redials its relay)",
+    )
     run.add_argument("--mode", choices=MODES, default="publish")
     run.add_argument("--ttl", type=int, help="seconds (default: policy default_ttl_s)")
     run.add_argument("--prefix", help="namespace prefix in slash notation (default: policy + tool)")

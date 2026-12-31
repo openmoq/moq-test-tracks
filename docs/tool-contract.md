@@ -1,4 +1,4 @@
-# Tool contract (v1)
+# Tool contract (v3)
 
 How a publisher tool plugs into moq-test-tracks. The namespace encoding and
 media shape are defined by
@@ -40,7 +40,7 @@ tool reads `request.json` natively.
 `adapters/<tool_id>/manifest.yaml`:
 
 ```yaml
-contract_version: 2
+contract_version: 3
 id: aiomoqt
 name: aiomoqt pub_media
 repository: https://github.com/gmarzot/aiomoqt
@@ -50,6 +50,7 @@ sources: [mpegts, mp4]             # formats check mode may request
 stop:
   signal: SIGINT                   # first signal sent on stop
   grace_s: 3                       # then SIGKILL
+goaway: listed                     # none or listed (below)
 capabilities:                      # coarse; used to grey out UI options
   catalog: [msf]
   init_data: [catalog]
@@ -75,6 +76,11 @@ capabilities:                      # coarse; used to grey out UI options
   serves moq-test lists `moq-test-00`.
 - **`sources`** lists the formats ([Source media](#source-media)) that check
   mode may ask for. `[]` means the tool encodes for itself.
+- **`goaway`** (required) says where the tool goes when a relay sends GOAWAY
+  or REDIRECT ([Connection](#what-the-tool-must-publish)): `none`, it never
+  dials an address the relay names; `listed`, only a host in `goaway.hosts`.
+  A tool that would follow other addresses can't be registered; leave out the
+  drafts on which it does.
 
 ## Launch
 
@@ -90,7 +96,7 @@ The environment is reset to only these variables:
 
 | Variable | Value |
 |----------|-------|
-| `MTT_CONTRACT_VERSION` | `1` |
+| `MTT_CONTRACT_VERSION` | `3` |
 | `MTT_MODE` | `check` or `run` |
 | `MTT_REQUEST_FILE` | absolute path of `request.json` |
 | `MTT_JOB_DIR` | writable job directory; logs and scratch files go here |
@@ -102,7 +108,7 @@ No secrets are ever passed to a tool.
 
 ```json
 {
-  "contract_version": 2,
+  "contract_version": 3,
   "job_id": "j_7f3a9c",
   "protocol": "mtt_00",
   "namespace": ["openmoq", "aiomoqt", "mtt_00",
@@ -127,7 +133,8 @@ No secrets are ever passed to a tool.
   "source": {"format": "mpegts", "path": "/work/j_7f3a9c/source.ts", "fifo": true, "loop": false,
              "start_us": 1793623206000000},
   "clip": null,
-  "tls": {"verify": true, "ca_file": null}
+  "tls": {"verify": true, "ca_file": null},
+  "goaway": {"hosts": ["relay-a.example.net", "relay-b.example.net"]}
 }
 ```
 
@@ -154,6 +161,9 @@ No secrets are ever passed to a tool.
   source with video has `start_us`: the capture time of its first frame, in
   µs since the Unix epoch, on a video group boundary. An `mp4` source has
   `paths`, one file per video track in Track Name order; the first is `path`.
+- **`goaway.hosts`** are the hosts a GOAWAY or REDIRECT may move the job to:
+  those of the relays its token grants. Lowercase DNS names or IP addresses;
+  empty means none.
 
 ## What the tool must publish
 
@@ -163,6 +173,22 @@ These rules hold for every tool. They restate the draft operationally.
 - Connect to every entry in `endpoints`, using exactly the given transport
   and MoQT draft. Never fall back to another draft or transport.
 - Verify TLS unless `tls.verify` is false. Use `tls.ca_file` when it is set.
+- Dial a GOAWAY New Session URI or a REDIRECT Connect URI only if its host
+  is in `goaway.hosts` and the job does not already publish to it. Connect
+  there before leaving the old session, and close the old one once the new
+  relay has answered every track.
+- A move fails when nothing usable is left: no answer, SETUP or the
+  namespace refused, every track refused, or the new session lost or sent a
+  GOAWAY within 30 s. Then go back to the relay the job moved from. A move
+  that lasts 30 s makes the new relay the job's relay: a later loss redials
+  it.
+- Decline any other address politely: start no new requests on that
+  session, close it with NO_ERROR once its subscriptions end or shortly
+  before the GOAWAY's timeout, then redial the relay it was on, 1, 2, 4 …
+  30 s apart. A GOAWAY that names no address is a redial of the same relay.
+  A redial that gets a GOAWAY at setup counts as failed; only a session that
+  lasts 30 s resets the backoff.
+- Never follow a REDIRECT that changes the Track Namespace or track name.
 
 **Namespace and tracks**
 - Publish exactly `namespace`, byte for byte. Never add, drop or rewrite a
@@ -331,11 +357,18 @@ To refuse:
   @mtt {"event":"stats","t":12.0,"tracks":{"video":{"objects":360,"groups":6,"kbps":2480,"dropped":0},"audio":{"objects":562,"groups":562,"kbps":128,"dropped":0}},"subscribers":1}
   @mtt {"event":"endpoint_lost","url":"moqt://…","reason":"…"}
   @mtt {"event":"endpoint_up","url":"moqt://…","draft":18}
+  @mtt {"event":"goaway","url":"moqt://…","to":"moqt://relay-c.example.net:4433","action":"declined","reason":"host not allowed","timeout_ms":30000}
   @mtt {"event":"done","reason":"duration"}
   ```
   - The job is `running` from the `ready` event, and `reconnecting` from the
     `endpoint_lost` of its last endpoint up until the next `endpoint_up`.
   - Send `stats` every 1–5 s.
+  - `goaway` reports each GOAWAY: `url` is the session it came on, `to` its
+    address (scheme, host and port only, null when it names none), and
+    `action` one of `followed` (with `refused`, tracks the new relay
+    refused), `declined` (with `reason`), `came_back` (with `reason`; `url`
+    and `to` repeat the failed move, and the job goes back to `url`) or
+    `redial` (no address).
   - With several endpoints, `tracks` counts all relays together, and
     `stats` may add `endpoints`: each relay's counters by URL, for example
     `"endpoints":{"moqt://…":{"objects":360,"dropped":0}}`. The service shows

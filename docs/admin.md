@@ -63,6 +63,14 @@ default (`moqx-main`) is used if granted, else the token's first relay.
 
 A `view` token needs no relays. `run` and `admin` tokens need at least one.
 
+The same list bounds where a job can be moved. A relay that is going away
+sends GOAWAY, often with the address of a relay to move to. A job follows it
+only to the host of a relay its token grants; anywhere else it leaves the
+draining relay cleanly and redials it. Grant a relay only if the holder's
+tracks may go there, whether they start there or are moved there. Tools
+declare in their manifest whether they follow GOAWAY addresses
+([tool contract](tool-contract.md#manifest)).
+
 ## Issuing
 
 Tokens are issued by the `mtt tokens` CLI inside the api container, which

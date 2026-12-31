@@ -55,6 +55,7 @@ def build(
     tls_verify: bool = True,
     clip: dict | None = None,
     more_endpoints: list[dict] | None = None,
+    goaway_hosts: tuple[str, ...] = (),
 ) -> dict:
     """request.json for a job on `relay`, and on each of `more_endpoints` after it."""
     return {
@@ -72,4 +73,5 @@ def build(
         "source": None,
         "clip": clip,
         "tls": {"verify": tls_verify, "ca_file": None},
+        "goaway": {"hosts": list(goaway_hosts)},
     }

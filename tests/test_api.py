@@ -13,6 +13,7 @@ import sqlite3
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import cbor2
 import httpx
@@ -204,6 +205,29 @@ def test_tokens(tmp_path):
             auth.mint(SIGNER, args.pop("name"), args.pop("role"), **args)
 
 
+@pytest.mark.parametrize(
+    "given, hosts",
+    [
+        ([], ()),
+        (["Relay.Example.NET."], ("relay.example.net",)),
+        (["a.example.net", "b.example.net", "a.example.net"], ("a.example.net", "b.example.net")),
+        (["relay", "203.0.113.7", "2001:DB8::1"], ("relay", "203.0.113.7", "2001:db8::1")),
+    ],
+)
+def test_goaway_hosts(given, hosts):
+    assert config.goaway_hosts(given) == hosts
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["", "*.example.net", "relay.example.net:4433", "moqt://relay.example.net", "a,b.example.net",
+     "a..example.net", "-a.example.net", "[::1]", "x" * 64 + ".example.net"],
+)  # fmt: skip
+def test_goaway_hosts_refused(host):
+    with pytest.raises(ValueError, match="a DNS name or IP address"):
+        config.goaway_hosts([host])
+
+
 def unwrap(token):
     """The CWT tag around a token's COSE_Mac0."""
     body = token[len(auth.PREFIX) :]
@@ -388,6 +412,15 @@ def test_relay_grants(client, stub):
     r = client.post("/api/v1/jobs", json={"preset": "360p"}, headers=none)
     assert r.status_code == 403 and "grants no relays" in r.text
     assert len(stub.posted) == 1
+
+
+def test_jobs_follow_goaways_to_their_tokens_relays(client, stub):
+    relays = config.load(ROOT).relays
+    urls = [u for r in ("aiomoqt-relay", "omoqx-relay-2") for u in relays[r].endpoints.values()]
+    hosts = list(dict.fromkeys(urlsplit(u).hostname for u in urls))
+    two = bearer(mint("two", relays=["aiomoqt-relay", "omoqx-relay-2", "retired"]))
+    assert client.post("/api/v1/jobs", json={"preset": "360p"}, headers=two).status_code == 201
+    assert stub.posted[-1]["goaway_hosts"] == hosts and len(hosts) == 2
 
 
 def test_endpoints_need_every_relay_granted(client, stub):

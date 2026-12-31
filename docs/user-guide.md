@@ -147,6 +147,15 @@ curl -s -X POST -H "$H" "$U/api/v1/jobs?preset=720p30&relay=us-ord-3&draft=18&tt
 
 To publish to a relay that is not offered to you, ask the operators.
 
+## When a relay goes away
+
+A relay that restarts or drains sends GOAWAY, sometimes with the address of
+another relay. Your tracks move there only if it is one of your `relays`.
+If the move fails, they come back to the relay they moved from; once it
+succeeds, the new relay is where they stay. A GOAWAY to anywhere else is
+declined: the job leaves the relay cleanly and redials it until it is back.
+The job's events show a `goaway` event with what happened.
+
 ## Playing it
 
 Subscribe with any MoQT player or client to the job's `namespace` at its

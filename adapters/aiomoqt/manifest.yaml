@@ -1,14 +1,15 @@
 # Contract: docs/tool-contract.md#manifest
-contract_version: 2
+contract_version: 3
 id: aiomoqt
 name: aiomoqt pub_media
 repository: https://github.com/gmarzot/aiomoqt
-version: 0.15.0rc5
+version: 0.15.0rc8
 protocols: [mtt_00]
 sources: [mpegts, mp4]
 stop:
   signal: SIGINT
   grace_s: 3
+goaway: listed  # --goaway-follow
 capabilities:
   catalog: [msf, none]
   init_data: [catalog, track, object]

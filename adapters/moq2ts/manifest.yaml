@@ -1,5 +1,5 @@
 # Contract: docs/tool-contract.md#manifest
-contract_version: 2
+contract_version: 3
 id: moq2ts
 name: moq2ts-cli
 repository: https://github.com/openmoq/moq2ts
@@ -9,6 +9,7 @@ sources: [mpegts]
 stop:
   signal: SIGINT
   grace_s: 5
+goaway: none  # redials its endpoint; draft 22 would follow any address
 capabilities:
   catalog: [msf]
   init_data: [catalog]
@@ -16,6 +17,6 @@ capabilities:
   video_codec: [mpeg2, h265]
   audio_codec: [mp2, s302m_aac_ac3, none]
   transport: [moqt]
-  draft: [14, 16, 18, 22]
+  draft: [14, 16, 18]
   mode: [namespace]  # serves SUBSCRIBE; sends no PUBLISH
   max_endpoints: 4  # same Objects to each (--endpoint per relay)

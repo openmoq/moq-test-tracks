@@ -25,7 +25,8 @@ publishes but does not encode, so the service supplies the source media.
 | catalog `none` | `--no-catalog` |
 | catalog `msf` | `--target-latency 250 --catalog-bitrate <video bps> --catalog-audio-bitrate <audio bps>` |
 | init data, `loc` | `--init-data catalog\|track\|object` |
-| relay lost mid-run, or a GOAWAY | `--reconnect` (redials at once on GOAWAY) |
+| relay lost mid-run, or a GOAWAY | `--reconnect` |
+| `goaway.hosts` | `--goaway-follow h1,h2,…`, or `none` when empty: a GOAWAY to another host is declined and the relay redialed with backoff; pub_media's `goaway` events pass through |
 | FETCH (draft §Publisher Behavior) | `--fetch-history <bytes>`: two groups of the larger track at its bitrate, at least 64 KiB; a paused track keeps its open group |
 
 Status: pub_media writes `@mtt` events itself (`--stats-json`); the adapter
@@ -45,6 +46,5 @@ aiomoqt supports them:
 | `av1` via `--ts` | AV1 in the TS source |
 | `request.json` | optional native contract support (no adapter needed) |
 | on-demand prefix serving | `--serve-prefix` (draft §Publisher Behavior, on demand) |
-| a GOAWAY's New Session URI is followed to any host, off the relay allowlist | an allowlist for GOAWAY URIs (aiomoqt 0.15.0 or later) |
 | on a GOAWAY to the same address the old session stays open until the redial succeeds, so the relay drains for its full timeout | close the old session on a same-address GOAWAY |
 | datagram audio with `cmaf` packaging | `-D` with CMAF |
